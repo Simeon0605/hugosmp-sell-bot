@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Friends with Money – Bot Control</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- Login -->
+  <div id="login-view" class="center">
+    <div class="card login-card">
+      <h1>🌿 Friends with Money</h1>
+      <p class="muted">Bot-Steuerung</p>
+      <input type="password" id="login-password" placeholder="Passwort" autocomplete="current-password">
+      <button id="login-btn" class="btn primary">Login</button>
+      <p id="login-error" class="error"></p>
+    </div>
+  </div>
+
+  <!-- Dashboard -->
+  <div id="app-view" class="hidden">
+    <header>
+      <h1>🌿 Friends with Money</h1>
+      <div class="header-right">
+        <span id="status-badge" class="badge offline">Offline</span>
+        <button id="logout-btn" class="btn small ghost">Logout</button>
+      </div>
+    </header>
+
+    <div id="login-banner" class="banner hidden">
+      🔐 Microsoft-Login nötig: Öffne
+      <a id="login-uri" href="https://www.microsoft.com/link" target="_blank" rel="noopener">microsoft.com/link</a>
+      und gib diesen Code ein: <b id="login-code"></b>
+      <br><small>Nur den Code aus DIESEM Banner verwenden – Codes im Bot-Log sind alt und ungültig. Melde dich mit dem Microsoft-Konto an, das zu deinem 2. Account gehört. Der Code läuft nach ca. 15 Minuten ab.</small>
+    </div>
+
+    <main>
+      <section class="grid">
+        <!-- Status -->
+        <div class="card">
+          <h2>Status</h2>
+          <div class="row"><span>Account</span><b id="st-username">–</b></div>
+          <div class="row"><span>Server</span><b id="st-server">–</b></div>
+          <div class="row"><span>Ping</span><b id="st-ping">–</b></div>
+          <div class="row"><span>Position</span><b id="st-pos">–</b></div>
+          <div class="row"><span>Online seit</span><b id="st-uptime">–</b></div>
+          <div class="row"><span>Kontostand</span><b id="st-balance">–</b></div>
+          <div class="row"><span>Verkäufe</span><b id="st-sellcount">–</b></div>
+          <div class="row"><span>Letzter Verkauf</span><b id="st-lastsell">–</b></div>
+          <div class="row"><span>Nächster Reconnect</span><b id="st-reconnect">–</b></div>
+          <div class="bars">
+            <div class="bar"><span>❤️</span><div><i id="bar-health"></i></div><b id="st-health">–</b></div>
+            <div class="bar"><span>🍗</span><div><i id="bar-food"></i></div><b id="st-food">–</b></div>
+          </div>
+          <div class="btn-row">
+            <button id="connect-btn" class="btn primary hidden">▶️ Verbinden</button>
+            <button id="disconnect-btn" class="btn hidden">⏹️ Trennen</button>
+            <button id="reconnect-btn" class="btn">🔄 Neu verbinden</button>
+            <button id="relogin-btn" class="btn">🔐 Microsoft neu verbinden</button>
+          </div>
+        </div>
+
+        <!-- Sell-Macro -->
+        <div class="card">
+          <h2>Sell-Macro</h2>
+          <div class="toggle-row">
+            <span id="sell-state-label" class="muted">Aus</span>
+            <label class="switch">
+              <input type="checkbox" id="sell-toggle">
+              <span class="slider"></span>
+            </label>
+          </div>
+          <p class="muted small">Ablauf: Bot sendet den Befehl → Server öffnet das Verkaufsfenster → Bot legt sein <b>ganzes Inventar</b> rein → Fenster schließen (Escape). Läuft automatisch alle X Sekunden.</p>
+          <label class="field">Befehl
+            <input id="sell-command" type="text" placeholder="/sell">
+          </label>
+          <div class="two-cols">
+            <label class="field">Intervall (Sek.)
+              <input id="sell-interval" type="number" min="5" step="1">
+            </label>
+            <label class="field">Voll ab (Slots)
+              <input id="sell-threshold" type="number" min="1" max="36" step="1">
+            </label>
+          </div>
+          <label class="check">
+            <input type="checkbox" id="sell-whenfull">
+            Auch verkaufen, wenn Inventar fast voll
+          </label>
+          <div class="btn-row">
+            <button id="sell-save" class="btn">💾 Speichern</button>
+            <button id="sell-now" class="btn primary">💰 Jetzt verkaufen</button>
+          </div>
+          <p id="sell-msg" class="msg"></p>
+        </div>
+
+        <!-- /pay -->
+        <div class="card">
+          <h2>/pay</h2>
+          <div class="two-cols">
+            <label class="field">Spieler
+              <input id="pay-player" type="text" placeholder="Freund123" maxlength="16">
+            </label>
+            <label class="field">Betrag
+              <input id="pay-amount" type="text" placeholder="1000" inputmode="decimal">
+            </label>
+          </div>
+          <button id="pay-btn" class="btn primary">💸 Zahlen</button>
+          <p id="pay-msg" class="msg"></p>
+        </div>
+
+        <!-- Payroll -->
+        <div class="card wide">
+          <h2>💰 Payroll (Gewinn teilen)</h2>
+          <div class="row"><span>Kontostand</span><b id="pr-balance">–</b></div>
+          <div class="row"><span>Gewinn seit letzter Auszahlung</span><b id="pr-profit">–</b></div>
+          <div class="row"><span>Letzte Auszahlung</span><b id="pr-lastpaid">–</b></div>
+          <div class="toggle-row">
+            <span id="pr-state-label" class="muted">Automatik: Aus</span>
+            <label class="switch">
+              <input type="checkbox" id="pr-toggle">
+              <span class="slider"></span>
+            </label>
+          </div>
+          <label class="field">Täglich um (Uhrzeit)
+            <input id="pr-time" type="time">
+          </label>
+          <p class="muted small">Jeden Tag um dieser Uhrzeit wird der <b>Gewinn</b> (Kontostand minus Kontostand bei der letzten Auszahlung) geteilt und per /pay geschickt. Anteile müssen zusammen 100 % ergeben. Hinweis: Der Server zeigt den Kontostand nur gerundet (z.B. 1,70M) – kleine Beträge können leicht abweichen.</p>
+          <div id="pr-players" class="pr-players"></div>
+          <div class="two-cols">
+            <label class="field">Spielername
+              <input id="pr-new-name" type="text" maxlength="16" placeholder="Freund123">
+            </label>
+            <label class="field">Anteil (%)
+              <input id="pr-new-share" type="number" min="1" max="100" placeholder="50">
+            </label>
+          </div>
+          <div class="btn-row">
+            <button id="pr-add" class="btn">➕ Hinzufügen</button>
+            <button id="pr-run" class="btn primary">💸 Jetzt auszahlen</button>
+          </div>
+          <p id="pr-msg" class="msg"></p>
+        </div>
+
+        <!-- Befehl / Chat -->
+        <div class="card">
+          <h2>Befehl &amp; Chat</h2>
+          <label class="field">Befehl (mit oder ohne /)
+            <input id="cmd-input" type="text" placeholder="sell all">
+          </label>
+          <button id="cmd-btn" class="btn">Befehl senden</button>
+          <label class="field">Chat-Nachricht
+            <input id="chat-input" type="text" placeholder="Hallo zusammen!">
+          </label>
+          <button id="chat-btn" class="btn">Chat senden</button>
+          <p id="cmd-msg" class="msg"></p>
+        </div>
+
+        <!-- Tastatur-Steuerung -->
+        <div class="card wide">
+          <h2>⌨️ Tastatur-Steuerung</h2>
+          <p class="muted small">Tasten <b>gedrückt halten</b> zum Laufen. Der Bot kann alles, was der Server mitbekommt: Laufen, Springen, Schleichen, Sprint, Slots 1-9, Q (Item wegwerfen), F (Hand wechseln). Tasten wie <b>Y</b> sind nur im echten Minecraft-Client sichtbar – dafür gibt es den Sell-Macro-Befehl.</p>
+          <div class="kbd-grid">
+            <span></span>
+            <button class="kbtn" data-control="forward">W</button>
+            <span></span>
+            <button class="kbtn" data-control="left">A</button>
+            <button class="kbtn" data-control="back">S</button>
+            <button class="kbtn" data-control="right">D</button>
+          </div>
+          <div class="kbd-row">
+            <button class="kbtn grow" data-control="jump">⬆ Springen</button>
+            <button class="kbtn grow" data-control="sneak">Schleichen</button>
+            <button class="kbtn grow" data-control="sprint">Sprint</button>
+          </div>
+          <div class="kbd-row hotbar">
+            <button class="kbtn" data-key="1">1</button>
+            <button class="kbtn" data-key="2">2</button>
+            <button class="kbtn" data-key="3">3</button>
+            <button class="kbtn" data-key="4">4</button>
+            <button class="kbtn" data-key="5">5</button>
+            <button class="kbtn" data-key="6">6</button>
+            <button class="kbtn" data-key="7">7</button>
+            <button class="kbtn" data-key="8">8</button>
+            <button class="kbtn" data-key="9">9</button>
+            <button class="kbtn" data-key="q">Q</button>
+            <button class="kbtn" data-key="f">F</button>
+          </div>
+          <div class="kbd-row">
+            <input id="key-input" type="text" placeholder="Taste (z. B. w, 3, q, f) ..." maxlength="10">
+            <button id="key-btn" class="btn">Taste drücken</button>
+          </div>
+          <p id="kbd-msg" class="msg"></p>
+        </div>
+      </section>
+
+      <section class="card wide">
+        <h2>Server-Chat (Live)</h2>
+        <div id="chat-log" class="chatlog"></div>
+      </section>
+
+      <section class="card wide">
+        <h2>Bot-Log</h2>
+        <div id="bot-log" class="chatlog"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
