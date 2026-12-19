@@ -38,6 +38,18 @@ try {
   process.exit(1);
 }
 
+// Beim Hosting (z.B. Render.com) gibt es keine config.json mit echten Werten -
+// dort werden Server und Account über Umgebungsvariablen gesetzt (Render-Dashboard).
+if (config.server) {
+  if (process.env.SERVER_HOST) config.server.host = process.env.SERVER_HOST;
+  if (process.env.SERVER_PORT) config.server.port = Number(process.env.SERVER_PORT);
+  if (process.env.SERVER_VERSION) config.server.version = process.env.SERVER_VERSION;
+}
+if (config.account) {
+  if (process.env.ACCOUNT_USERNAME) config.account.username = process.env.ACCOUNT_USERNAME;
+  if (process.env.ACCOUNT_AUTH) config.account.auth = process.env.ACCOUNT_AUTH;
+}
+
 const manager = new BotManager(config);
 const sellMacro = new SellMacro(manager);
 const afkGuard = new AfkGuard(config, manager);

@@ -2,6 +2,7 @@
   "_hinweis_server": "host = IP oder Domain deines Minecraft-Servers. version auf '1.21.11' lassen - auf dem Server muss ViaVersion installiert sein (mineflayer kann noch kein 1.26.x).",
   "_hinweis_account": "auth: 'offline' = Server läuft mit online-mode=false (kein Login nötig). auth: 'microsoft' = Premium-Server; beim ersten Start zeigt das Web-Interface einen Login-Code (microsoft.com/link).",
   "_hinweis_web": "password UNBEDINGT ändern, bevor das Projekt auf einen Gratis-Host deployt wird!",
+  "_hinweis_render": "Auf Render.com wird diese Datei NICHT hochgeladen. Dort im Dashboard diese Umgebungsvariablen setzen: SERVER_HOST, SERVER_PORT, SERVER_VERSION, ACCOUNT_USERNAME, ACCOUNT_AUTH (z.B. microsoft) und WEB_PASSWORD (dein Web-Login-Passwort).",
   "server": {
     "host": "deine-server-ip-hier",
     "port": 25565,
