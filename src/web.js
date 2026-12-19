@@ -1,18 +1,43 @@
-// Web-Interface: Express-Server mit API für das Dashboard (ohne Login)
+﻿// Web-Interface: Express-Server mit Passwort-Login und API fÃ¼r das Dashboard
 const express = require('express');
 const path = require('path');
+const crypto = require('crypto');
 const logger = require('./logger');
+
+function safeEqual(a, b) {
+  const ab = Buffer.from(String(a));
+  const bb = Buffer.from(String(b));
+  if (ab.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ab, bb);
+}
 
 function createWeb(manager, sellMacro, config, payroll) {
   const app = express();
   app.use(express.json());
   app.use(express.static(path.join(__dirname, '..', 'public')));
 
-  // Kein Login: Alle Requests werden durchgelassen.
-  // HINWEIS: Die Seite ist damit für jeden erreichbar, der die URL kennt!
-  function auth(req, res, next) {
-    next();
+  const tokens = new Set();
+  const password = (config.web && config.web.password) || '';
+
+  if (!password || password === 'aendere-dieses-passwort') {
+    logger.log('WARNUNG: Bitte Ã¤ndere das Web-Passwort in config.json (web.password)!');
   }
+
+  function auth(req, res, next) {
+    const token = req.get('x-auth') || '';
+    if (token && tokens.has(token)) return next();
+    res.status(401).json({ error: 'Nicht eingeloggt' });
+  }
+
+  app.post('/api/login', (req, res) => {
+    const pw = String((req.body && req.body.password) || '');
+    if (pw && safeEqual(pw, password)) {
+      const token = crypto.randomBytes(24).toString('hex');
+      tokens.add(token);
+      return res.json({ ok: true, token });
+    }
+    res.status(401).json({ error: 'Falsches Passwort' });
+  });
 
   app.get('/api/status', auth, (req, res) => {
     res.json({
@@ -41,16 +66,16 @@ function createWeb(manager, sellMacro, config, payroll) {
         const name = String((pl && pl.name) || '').trim();
         const share = Math.round(Number(pl && pl.share));
         if (!/^[A-Za-z0-9_]{1,16}$/.test(name)) {
-          return res.status(400).json({ error: `Ungültiger Spielername: "${name}"` });
+          return res.status(400).json({ error: `UngÃ¼ltiger Spielername: "${name}"` });
         }
         if (!Number.isFinite(share) || share < 1 || share > 100) {
-          return res.status(400).json({ error: `Ungültiger Anteil für ${name} (1-100 %)` });
+          return res.status(400).json({ error: `UngÃ¼ltiger Anteil fÃ¼r ${name} (1-100 %)` });
         }
         total += share;
         players.push({ name, share });
       }
       if (players.length > 0 && total !== 100) {
-        return res.status(400).json({ error: `Anteile müssen zusammen 100 % ergeben (aktuell ${total} %)` });
+        return res.status(400).json({ error: `Anteile mÃ¼ssen zusammen 100 % ergeben (aktuell ${total} %)` });
       }
       patch.players = players;
     }
@@ -88,7 +113,7 @@ function createWeb(manager, sellMacro, config, payroll) {
 
   app.post('/api/sell/now', auth, async (req, res) => {
     if (!manager.connected) return res.status(400).json({ error: 'Bot ist offline' });
-    if (sellMacro.selling) return res.json({ ok: true, message: 'Verkauf läuft bereits' });
+    if (sellMacro.selling) return res.json({ ok: true, message: 'Verkauf lÃ¤uft bereits' });
     const ok = await sellMacro.sellOnce('manuell');
     if (!ok) return res.status(400).json({ error: 'Verkauf fehlgeschlagen' });
     res.json({ ok: true });
@@ -99,10 +124,10 @@ function createWeb(manager, sellMacro, config, payroll) {
     const player = String(b.player || '').trim();
     const amount = String(b.amount ?? '').trim().replace(',', '.');
     if (!/^[A-Za-z0-9_]{1,16}$/.test(player)) {
-      return res.status(400).json({ error: 'Ungültiger Spielername' });
+      return res.status(400).json({ error: 'UngÃ¼ltiger Spielername' });
     }
     if (!/^\d+(\.\d{1,2})?$/.test(amount) || +amount <= 0) {
-      return res.status(400).json({ error: 'Ungültiger Betrag' });
+      return res.status(400).json({ error: 'UngÃ¼ltiger Betrag' });
     }
     try {
       manager.sendCommand(`pay ${player} ${amount}`);

@@ -86,11 +86,9 @@ class HourlyMaintenance {
       logger.log('Stündlicher Relog startet: Bot loggt sich aus und wieder ein ...');
       this.manager.disconnect();
       await sleep(RECONNECT_AFTER_RELOG_MS);
-      if (this.manager.manualStop) {
-        // User hat in der Zwischenzeit "Trennen" gedrückt -> respektieren
-        logger.log('Relog abgebrochen - Bot wurde manuell getrennt.');
-        return;
-      }
+      // Wichtig: connect() setzt manualStop selbst zurück. Der alte
+      // manualStop-Check hat den Relog IMMER abgebrochen (disconnect()
+      // setzt das Flag), und der Bot blieb dann offline.
       this.manager.connect();
       logger.log('Relog: Verbindung wird wieder aufgebaut ...');
     } catch (e) {
