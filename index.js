@@ -44,7 +44,13 @@ const afkGuard = new AfkGuard(config, manager);
 const maintenance = new HourlyMaintenance(manager, sellMacro);
 const payroll = new Payroll(manager, store);
 
-const webPort = (config.web && config.web.port) || 3000;
+// Hosting (z.B. Render.com) gibt den Port über die Umgebungsvariable PORT vor.
+// Lokal gilt weiter der Port aus config.json (Standard 3000).
+const webPort = process.env.PORT || (config.web && config.web.port) || 3000;
+// Passwort optional per Umgebungsvariable überschreiben (empfohlen beim Hosting)
+if (process.env.WEB_PASSWORD && config.web) {
+  config.web.password = process.env.WEB_PASSWORD;
+}
 const app = createWeb(manager, sellMacro, config, payroll);
 const server = app.listen(webPort, () => {
   logger.log(`Web-Interface läuft auf http://localhost:${webPort}`);

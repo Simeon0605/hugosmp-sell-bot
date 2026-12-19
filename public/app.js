@@ -4,7 +4,6 @@
 const $ = (id) => document.getElementById(id);
 const POLL_MS = 2500;
 
-let token = localStorage.getItem("fwm_token") || "";
 let pollTimer = null;
 let payrollData = null;
 
@@ -38,15 +37,10 @@ async function api(path, opts = {}) {
   const res = await fetch(path, {
     method: opts.method || "GET",
     headers: {
-      "Content-Type": "application/json",
-      "x-auth": token
+      "Content-Type": "application/json"
     },
     body: opts.body ? JSON.stringify(opts.body) : undefined
   });
-  if (res.status === 401) {
-    logout(false);
-    throw new Error("Nicht eingeloggt");
-  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Fehler (${res.status})`);
   return data;
@@ -65,43 +59,11 @@ function setVal(el, value) {
   if (String(el.value) !== String(value ?? "")) el.value = value ?? "";
 }
 
-/* ---------- Login / Logout ---------- */
+/* ---------- Start ---------- */
 
 function enterApp() {
-  show("login-view", false);
-  show("app-view", true);
   refresh();
   if (!pollTimer) pollTimer = setInterval(refresh, POLL_MS);
-}
-
-function logout(clear = true) {
-  if (clear) localStorage.removeItem("fwm_token");
-  token = "";
-  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-  show("app-view", false);
-  show("login-view", true);
-}
-
-async function doLogin() {
-  const pw = $("login-password").value;
-  $("login-error").textContent = "";
-  try {
-    const data = await fetch("/api/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password: pw })
-    }).then((r) => r.json());
-    if (data.token) {
-      token = data.token;
-      localStorage.setItem("fwm_token", token);
-      $("login-password").value = "";
-      enterApp();
-    } else {
-      $("login-error").textContent = data.error || "Login fehlgeschlagen";
-    }
-  } catch (e) {
-    $("login-error").textContent = "Server nicht erreichbar";
-  }
 }
 
 /* ---------- Status rendern ---------- */
@@ -278,13 +240,6 @@ async function refresh() {
 }
 
 /* ---------- Aktionen ---------- */
-
-$("login-btn").addEventListener("click", doLogin);
-$("login-password").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") doLogin();
-});
-
-$("logout-btn").addEventListener("click", () => logout());
 
 $("reconnect-btn").addEventListener("click", async () => {
   try {
@@ -582,11 +537,10 @@ $("chat-input").addEventListener("keydown", (e) => {
 /* ---------- Start ---------- */
 
 (async function init() {
-  if (!token) { show("login-view", true); return; }
   try {
     await api("/api/status");
     enterApp();
   } catch (e) {
-    show("login-view", true);
+    console.error("Start-Fehler:", e);
   }
 })();

@@ -31,8 +31,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 class SellMacro {
   constructor(manager) {
     this.manager = manager;
-    this.state = store.load();
-    manager.sellCount = this.state.stats.sellCount || 0;
+    const initial = store.load();
+    this.sell = { ...initial.sell };
+    manager.sellCount = initial.stats.sellCount || 0;
     this.lastFullSellAt = 0;
     this.selling = false; // schützt vor doppelten Verkäufen
     this.timer = null;
@@ -40,7 +41,7 @@ class SellMacro {
   }
 
   onSpawn() {
-    if (this.state.sell.enabled) {
+    if (this.sell.enabled) {
       logger.log('[Sell-Macro] ist aktiv - Verkäufe laufen nach dem Verbinden automatisch weiter.');
     }
   }
@@ -61,7 +62,7 @@ class SellMacro {
   }
 
   shouldSellNow() {
-    const s = this.state.sell;
+    const s = this.sell;
     if (!s.enabled || !this.manager.connected) return false;
 
     const intervalMs = Math.max(5, Number(s.intervalSeconds) || 10) * 1000;
@@ -162,7 +163,7 @@ class SellMacro {
     const bot = this.manager.bot;
     if (!this.manager.connected || !bot) return false;
     this.selling = true;
-    const cmd = String(this.state.sell.command || '/sell').trim();
+    const cmd = String(this.sell.command || '/sell').trim();
     const full = cmd.startsWith('/') ? cmd : `/${cmd}`;
     try {
       logger.log(`[Sell-Macro] ${full} wird gesendet (${trigger}) ...`);
@@ -239,8 +240,7 @@ class SellMacro {
       this.manager.lastSellAt = Date.now();
       this.manager.sellCount++;
       this.lastFullSellAt = Date.now();
-      this.state.stats.sellCount = this.manager.sellCount;
-      store.save(this.state);
+      this.persist();
       return rounds > 0;
     } catch (e) {
       logger.log(`[Sell-Macro] Fehler beim Verkaufen: ${e.message}`);
@@ -251,17 +251,26 @@ class SellMacro {
   }
 
   setEnabled(enabled) {
-    this.state.sell.enabled = !!enabled;
-    store.save(this.state);
+    this.sell.enabled = !!enabled;
+    this.persist();
     logger.log(`[Sell-Macro] ${enabled ? 'AKTIVIERT' : 'DEAKTIVIERT'}.`);
   }
 
   setConfig(patch) {
     const allowed = ['command', 'intervalSeconds', 'sellWhenFull', 'fullThreshold'];
     for (const k of allowed) {
-      if (k in patch) this.state.sell[k] = patch[k];
+      if (k in patch) this.sell[k] = patch[k];
     }
-    store.save(this.state);
+    this.persist();
+  }
+
+  // Neu speichern: immer frisch aus state.json laden, damit Änderungen von
+  // anderen (z.B. Payroll) nicht überschrieben werden.
+  persist() {
+    const state = store.load();
+    state.sell = this.sell;
+    state.stats = { ...state.stats, sellCount: this.manager.sellCount };
+    store.save(state);
   }
 }
 

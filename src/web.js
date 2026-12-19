@@ -1,48 +1,23 @@
-// Web-Interface: Express-Server mit Passwort-Login und API für das Dashboard
+// Web-Interface: Express-Server mit API für das Dashboard (ohne Login)
 const express = require('express');
 const path = require('path');
-const crypto = require('crypto');
 const logger = require('./logger');
-
-function safeEqual(a, b) {
-  const ab = Buffer.from(String(a));
-  const bb = Buffer.from(String(b));
-  if (ab.length !== bb.length) return false;
-  return crypto.timingSafeEqual(ab, bb);
-}
 
 function createWeb(manager, sellMacro, config, payroll) {
   const app = express();
   app.use(express.json());
   app.use(express.static(path.join(__dirname, '..', 'public')));
 
-  const tokens = new Set();
-  const password = (config.web && config.web.password) || '';
-
-  if (!password || password === 'aendere-dieses-passwort') {
-    logger.log('WARNUNG: Bitte ändere das Web-Passwort in config.json (web.password)!');
-  }
-
+  // Kein Login: Alle Requests werden durchgelassen.
+  // HINWEIS: Die Seite ist damit für jeden erreichbar, der die URL kennt!
   function auth(req, res, next) {
-    const token = req.get('x-auth') || '';
-    if (token && tokens.has(token)) return next();
-    res.status(401).json({ error: 'Nicht eingeloggt' });
+    next();
   }
-
-  app.post('/api/login', (req, res) => {
-    const pw = String((req.body && req.body.password) || '');
-    if (pw && safeEqual(pw, password)) {
-      const token = crypto.randomBytes(24).toString('hex');
-      tokens.add(token);
-      return res.json({ ok: true, token });
-    }
-    res.status(401).json({ error: 'Falsches Passwort' });
-  });
 
   app.get('/api/status', auth, (req, res) => {
     res.json({
       bot: manager.status,
-      sell: sellMacro.state.sell,
+      sell: sellMacro.sell,
       payroll: payroll ? payroll.getRuntime() : null,
       chat: manager.getChat(60),
       logs: logger.getLines(60)
@@ -93,7 +68,7 @@ function createWeb(manager, sellMacro, config, payroll) {
 
   app.post('/api/sell/toggle', auth, (req, res) => {
     sellMacro.setEnabled(!!(req.body && req.body.enabled));
-    res.json({ ok: true, sell: sellMacro.state.sell });
+    res.json({ ok: true, sell: sellMacro.sell });
   });
 
   app.post('/api/sell/config', auth, (req, res) => {
@@ -108,7 +83,7 @@ function createWeb(manager, sellMacro, config, payroll) {
       patch.fullThreshold = Math.floor(+b.fullThreshold);
     }
     sellMacro.setConfig(patch);
-    res.json({ ok: true, sell: sellMacro.state.sell });
+    res.json({ ok: true, sell: sellMacro.sell });
   });
 
   app.post('/api/sell/now', auth, async (req, res) => {
