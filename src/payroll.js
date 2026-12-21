@@ -35,6 +35,20 @@ function fmt(n) {
   return new Intl.NumberFormat('de-DE').format(n);
 }
 
+// HugoSMP versteht Kurz-Beträge: "2m" = 2.000.000, "250k" = 250.000.
+// Der Bot zahlt im Chat z.B. "/pay matheo_o_algo 2m" aus. Der Wert wird
+// auf die Genauigkeit der Kürzel ABGERUNDET, damit der gesendete Betrag
+// exakt dem im Ledger erwarteten Betrag entspricht (Bestätigungs-Check).
+function shortAmount(n) {
+  n = Math.floor(Number(n) || 0);
+  const trim = (x) => x.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+  if (n >= 1e12) { const v = Math.floor(n / 1e10) * 1e10; return { text: trim(v / 1e12) + 't', value: v }; }
+  if (n >= 1e9)  { const v = Math.floor(n / 1e7) * 1e7;  return { text: trim(v / 1e9) + 'b', value: v }; }
+  if (n >= 1e6)  { const v = Math.floor(n / 1e4) * 1e4;  return { text: trim(v / 1e6) + 'm', value: v }; }
+  if (n >= 1e3)  { const v = Math.floor(n / 10) * 10;    return { text: trim(v / 1e3) + 'k', value: v }; }
+  return { text: String(n), value: n };
+}
+
 class Payroll {
   constructor(manager, store) {
     this.manager = manager;
@@ -144,18 +158,19 @@ class Payroll {
         return { ok: true, message: 'Kein Gewinn seit der letzten Auszahlung.', profit: 0 };
       }
 
-      // Zuzahlungs-Beträge pro Spieler berechnen
+      // Zuzahlungs-Beträge pro Spieler berechnen (als Kurz-Betrag, z.B. "2m")
       const entries = [];
       let expectedTotal = 0;
       for (const pl of players) {
         const share = Number(pl.share) || 0;
-        const amount = Math.floor(profit * share / 100);
-        if (amount < 1) {
+        const exact = Math.floor(profit * share / 100);
+        if (exact < 1) {
           entries.push({ name: pl.name, amount: 0, sent: false, note: 'Anteil zu klein (unter 1 Coin)' });
           continue;
         }
-        entries.push({ name: pl.name, amount, sent: false });
-        expectedTotal += amount;
+        const s = shortAmount(exact);
+        entries.push({ name: pl.name, amount: s.value, text: s.text, sent: false });
+        expectedTotal += s.value;
       }
 
       const paidCount = entries.filter(e => e.amount > 0).length;
@@ -187,15 +202,15 @@ class Payroll {
           continue;
         }
         try {
-          this.manager.sendCommand(`/pay ${e.name} ${e.amount}`);
+          this.manager.sendCommand(`/pay ${e.name} ${e.text}`);
           e.sent = true;
           tx.players[i].sent = true;
-          logger.log(`[Payroll] Gesendet: /pay ${e.name} ${fmt(e.amount)}`);
+          logger.log(`[Payroll] Gesendet: /pay ${e.name} ${e.text}`);
         } catch (err) {
           e.sent = false;
           e.note = err.message;
           sendFailures++;
-          logger.log(`[Payroll] Senden fehlgeschlagen (/pay ${e.name} ${fmt(e.amount)}): ${err.message}`);
+          logger.log(`[Payroll] Senden fehlgeschlagen (/pay ${e.name} ${e.text}): ${err.message}`);
         }
         await sleep(1000);
       }
@@ -286,10 +301,11 @@ class Payroll {
     const profit = (balance !== null && p.balanceAtLastPay !== null && p.balanceAtLastPay !== undefined)
       ? balance - p.balanceAtLastPay
       : null;
-    const players = (p.players || []).map(pl => ({
-      ...pl,
-      amount: (profit !== null && profit > 0) ? Math.floor(profit * (Number(pl.share) || 0) / 100) : 0
-    }));
+    const players = (p.players || []).map(pl => {
+      const exact = (profit !== null && profit > 0) ? Math.floor(profit * (Number(pl.share) || 0) / 100) : 0;
+      const s = exact >= 1 ? shortAmount(exact) : { text: String(exact), value: exact };
+      return { ...pl, amount: s.value, text: s.text };
+    });
     const open = this.openTransactions();
     const txs = this.transactions();
     return {

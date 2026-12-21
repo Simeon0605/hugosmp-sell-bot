@@ -89,11 +89,30 @@ test('Auszahlung bestätigt: Delta passt, Baseline wandert', async () => {
   const r = await p;
   assert.equal(r.ok, true);
   assert.equal(r.total, 20000);
-  assert.deepEqual(mgr.sent, ['/pay Spieler1 20000']);
+  // Betrag wird als Kurz-Format gesendet (HugoSMP versteht "20k" = 20.000)
+  assert.deepEqual(mgr.sent, ['/pay Spieler1 20k']);
   const st = store.load().payroll;
   assert.equal(st.balanceAtLastPay, 1180000);
   assert.equal(st.transactions[0].status, 'confirmed');
   assert.ok(st.lastPaidDay, 'lastPaidDay muss gesetzt sein');
+});
+
+test('Beträge werden als Kurz-Format gesendet (z.B. 3.3m / 661.72k)', async () => {
+  // Gewinn = 7.617.280 - 1.000.000 = 6.617.280
+  // Spieler1 50 % -> 3.308.640 -> auf "3.3m" (3.300.000) gerundet
+  // Spieler2 10 % ->   661.728 -> auf "661.72k" (661.720) gerundet
+  const store = fakeStore(payrollState({
+    players: [{ name: 'Spieler1', share: 50 }, { name: 'Spieler2', share: 10 }]
+  }));
+  const mgr = fakeManager({ balance: 7617280 });
+  const pr = new Payroll(mgr, store);
+  const p = pr.payout('manuell');
+  await new Promise((r) => setTimeout(r, 1500));
+  mgr.setBalance(7617280 - 3961720); // Delta = 3.300.000 + 661.720 -> bestätigt
+  const r = await p;
+  assert.equal(r.ok, true);
+  assert.equal(r.total, 3961720);
+  assert.deepEqual(mgr.sent, ['/pay Spieler1 3.3m', '/pay Spieler2 661.72k']);
 });
 
 test('Auszahlung unbestätigt: Delta passt nicht -> Baseline bleibt, gesperrt', async () => {

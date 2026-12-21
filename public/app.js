@@ -269,7 +269,7 @@ function renderPayroll() {
     share.className = "pr-share";
     const amount =
       pr.profit != null && pr.profit > 0
-        ? ` → ${fmtCoins(pl.amount || 0)} Coins`
+        ? ` → ${pl.text || fmtCoins(pl.amount || 0)} Coins`
         : "";
     share.textContent = `${pl.share} %${amount}`;
 
