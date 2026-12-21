@@ -4,7 +4,8 @@
   "description": "24/7 Farm-Bot mit Auto-Sell-Macro und Web-Interface",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js"
+    "start": "node --max-old-space-size=320 index.js",
+    "test": "node --test test/"
   },
   "dependencies": {
     "express": "^4.21.2",

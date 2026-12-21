@@ -2,9 +2,21 @@
 // unter eingetragenen Spielern auf und zahlt per /pay aus.
 // Gewinn = aktueller Kontostand - Kontostand bei der letzten Auszahlung.
 // Der Kontostand wird aus der Sidebar gelesen ("Geld 1,70M" -> bot.getBalance()).
+//
+// Absicherung durch Transaktions-Ledger (state.json -> payroll.transactions):
+// - Vor dem Senden wird die Zahlung als "pending" persistent gespeichert
+//   (überlebt einen Crash mitten im Lauf).
+// - Nach dem Senden wird der Kontostand-Delta gegen die Erwartung geprüft.
+//   Nur wenn alles gesendet wurde und der Delta zur Erwartung passt, gilt
+//   die Zahlung als "confirmed" und die neue Referenz (Baseline) wird gesetzt.
+// - Solange "pending"/"unconfirmed"-Zahlungen offen sind, wird NICHT blind
+//   erneut ausgezahlt (Schutz vor Doppel-Auszahlung nach Crash/Disconnect).
+//   Die Klärung erfolgt manuell im Dashboard (/api/payroll/resolve).
 const logger = require('./logger');
 
-const TICK_MS = 30000;   // prüft alle 30 Sekunden, ob die Uhrzeit erreicht ist
+const TICK_MS = 30000;          // prüft alle 30 Sekunden, ob die Uhrzeit erreicht ist
+const MAX_TX = 50;              // Ledger-Größe (älteste Einträge werden verworfen)
+const CONFIRM_WAIT_MS = 4000;   // Wartezeit, bis der Server den Delta zeigt
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 function todayStr() {
@@ -29,7 +41,6 @@ class Payroll {
     this.store = store;
     this.timer = null;
     this.paying = false;
-    this.lastResult = null;
   }
 
   // payroll-Einstellungen aus state.json
@@ -43,7 +54,32 @@ class Payroll {
     this.store.save(state);
   }
 
+  transactions() {
+    return this.payroll.transactions || [];
+  }
+
+  // Offene (= noch nicht geklärte) Zahlungen
+  openTransactions() {
+    return this.transactions().filter(t => t.status === 'pending' || t.status === 'unconfirmed');
+  }
+
+  // Transaktion persistent speichern (anlegen oder aktualisieren)
+  saveTx(tx) {
+    const state = this.store.load();
+    const list = state.payroll.transactions || [];
+    const idx = list.findIndex(t => t.id === tx.id);
+    if (idx >= 0) list[idx] = tx; else list.push(tx);
+    while (list.length > MAX_TX) list.shift();
+    state.payroll.transactions = list;
+    this.store.save(state);
+  }
+
   start() {
+    if (this.timer) return;
+    const open = this.openTransactions();
+    if (open.length > 0) {
+      logger.log(`[Payroll] WARNUNG: ${open.length} unbestätigte Zahlung(en) aus einem früheren Lauf gefunden - automatische Auszahlungen bleiben bis zur manuellen Klärung im Dashboard gesperrt.`);
+    }
     this.timer = setInterval(() => this.tick(), TICK_MS);
     logger.log('[Payroll] Automatik aktiv (prueft alle 30 Sekunden die Uhrzeit).');
   }
@@ -61,6 +97,8 @@ class Payroll {
       if (p.lastPaidDay === todayStr()) return; // heute schon gezahlt
       if (!p.players || p.players.length === 0) return;
       if (nowHHMM() < (p.time || '18:00')) return;
+      // Offene Zahlungen blockieren die Automatik (im Dashboard sichtbar)
+      if (this.openTransactions().length > 0) return;
       this.payout('automatik').catch(e => logger.log(`[Payroll] Fehler: ${e.message}`));
     } catch (e) {
       logger.log(`[Payroll] Tick-Fehler: ${e.message}`);
@@ -71,6 +109,12 @@ class Payroll {
   async payout(trigger) {
     if (this.paying) return { error: 'Eine Auszahlung laeuft schon.' };
     if (!this.manager.connected) return { error: 'Bot ist nicht online.' };
+    const open = this.openTransactions();
+    if (open.length > 0) {
+      return {
+        error: `Unbestätigte Zahlung offen (${open.map(t => t.id).join(', ')}). Bitte im Dashboard klären, bevor erneut ausgezahlt wird - sonst droht eine Doppel-Auszahlung.`
+      };
+    }
     const p = this.payroll;
     const players = p.players || [];
     if (players.length === 0) return { error: 'Keine Spieler eingetragen.' };
@@ -100,43 +144,139 @@ class Payroll {
         return { ok: true, message: 'Kein Gewinn seit der letzten Auszahlung.', profit: 0 };
       }
 
-      logger.log(`[Payroll] Auszahlung (${trigger}): Stand ${fmt(balance)}, Gewinn ${fmt(profit)} auf ${players.length} Spieler verteilen.`);
-
-      const results = [];
-      let total = 0;
+      // Zuzahlungs-Beträge pro Spieler berechnen
+      const entries = [];
+      let expectedTotal = 0;
       for (const pl of players) {
         const share = Number(pl.share) || 0;
         const amount = Math.floor(profit * share / 100);
         if (amount < 1) {
-          results.push({ name: pl.name, amount: 0, note: 'Anteil zu klein (unter 1 Coin)' });
+          entries.push({ name: pl.name, amount: 0, sent: false, note: 'Anteil zu klein (unter 1 Coin)' });
+          continue;
+        }
+        entries.push({ name: pl.name, amount, sent: false });
+        expectedTotal += amount;
+      }
+
+      const paidCount = entries.filter(e => e.amount > 0).length;
+      logger.log(`[Payroll] Auszahlung (${trigger}): Stand ${fmt(balance)}, Gewinn ${fmt(profit)}, ${fmt(expectedTotal)} an ${paidCount} Spieler.`);
+
+      // 1) Transaktion VOR dem Senden als "pending" persistieren -
+      //    überlebt einen Crash zwischen Senden und Bestätigung.
+      const tx = {
+        id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        ts: Date.now(),
+        trigger,
+        balanceBefore: balance,
+        profit,
+        expectedTotal,
+        players: entries.map(e => ({ name: e.name, amount: e.amount, sent: false })),
+        status: 'pending'
+      };
+      this.saveTx(tx);
+
+      // 2) /pay-Befehle senden (1 Sekunde Abstand)
+      let sendFailures = 0;
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
+        if (e.amount < 1) continue;
+        if (!this.manager.connected) {
+          e.sent = false;
+          e.note = 'Verbindung verloren - Befehl nicht gesendet';
+          sendFailures++;
           continue;
         }
         try {
-          this.manager.sendCommand(`/pay ${pl.name} ${amount}`);
-          results.push({ name: pl.name, amount });
-          total += amount;
-          logger.log(`[Payroll] Gesendet: /pay ${pl.name} ${fmt(amount)}`);
-        } catch (e) {
-          results.push({ name: pl.name, amount: 0, note: e.message });
+          this.manager.sendCommand(`/pay ${e.name} ${e.amount}`);
+          e.sent = true;
+          tx.players[i].sent = true;
+          logger.log(`[Payroll] Gesendet: /pay ${e.name} ${fmt(e.amount)}`);
+        } catch (err) {
+          e.sent = false;
+          e.note = err.message;
+          sendFailures++;
+          logger.log(`[Payroll] Senden fehlgeschlagen (/pay ${e.name} ${fmt(e.amount)}): ${err.message}`);
         }
         await sleep(1000);
       }
+      tx.players = entries;
+      this.saveTx(tx); // Sende-Status persistent nachziehen (Crash-Sicherheit)
 
-      // Nach den Zahlungen den neuen Kontostand als Referenz merken
-      await sleep(4000);
-      const newBalance = this.manager.getBalance();
-      this.setPayroll({
-        balanceAtLastPay: newBalance !== null ? newBalance : balance,
-        lastPaidAt: Date.now(),
-        lastPaidDay: todayStr()
-      });
-      this.lastResult = { at: Date.now(), trigger, profit, results, total };
+      // 3) Bestätigung prüfen: ist der Kontostand um ~expectedTotal gesunken?
+      await sleep(CONFIRM_WAIT_MS);
+      const balanceAfter = this.manager.getBalance();
+      if (!this.manager.connected || balanceAfter === null) {
+        tx.status = 'unconfirmed';
+        tx.balanceAfter = balanceAfter;
+        tx.note = !this.manager.connected
+          ? 'Verbindung während der Bestätigung verloren'
+          : 'Kontostand nach Zahlung nicht lesbar';
+        this.saveTx(tx);
+        logger.log(`[Payroll] UNBESTÄTIGT (${tx.id}): ${tx.note}. Baseline bleibt unverändert; Auszahlungen bis zur Klärung gesperrt.`);
+        return { ok: false, unconfirmed: true, id: tx.id, message: `${tx.note} - im Dashboard klären.` };
+      }
 
-      logger.log(`[Payroll] Fertig. ${fmt(total)} von ${fmt(profit)} verteilt.`);
-      return { ok: true, profit, total, results };
+      tx.balanceAfter = balanceAfter;
+      const delta = balance - balanceAfter; // um wieviel der Kontostand gesunken ist
+      // Toleranz: Die Sidebar zeigt gerundete Werte ("1,70M" => ±5k pro Messung)
+      const tol = Math.max(6000, Math.round(expectedTotal * 0.10));
+      const confirmed = sendFailures === 0 && Math.abs(delta - expectedTotal) <= tol;
+      tx.delta = delta;
+      tx.status = confirmed ? 'confirmed' : 'unconfirmed';
+      if (!confirmed) {
+        tx.note = `Delta ${fmt(delta)} weicht von erwartet ${fmt(expectedTotal)} ab (Toleranz ${fmt(tol)}), Sendefehler: ${sendFailures}`;
+      }
+      this.saveTx(tx);
+
+      if (confirmed) {
+        this.setPayroll({
+          balanceAtLastPay: balanceAfter,
+          lastPaidAt: Date.now(),
+          lastPaidDay: todayStr()
+        });
+        logger.log(`[Payroll] Bestätigt (${tx.id}): Kontostand ${fmt(balance)} -> ${fmt(balanceAfter)} (erwartet ${fmt(expectedTotal)}). Neue Baseline gesetzt.`);
+        return { ok: true, profit, total: expectedTotal, id: tx.id, results: tx.players };
+      }
+
+      logger.log(`[Payroll] UNBESTÄTIGT (${tx.id}): ${tx.note}. Baseline bleibt unverändert; Auszahlungen bis zur Klärung gesperrt.`);
+      return { ok: false, unconfirmed: true, id: tx.id, message: `Zahlung nicht bestätigt: ${tx.note}. Im Dashboard klären.` };
     } finally {
       this.paying = false;
     }
+  }
+
+  // Unbestätigte Zahlung manuell klären (Dashboard-Button)
+  resolveTransaction(id, resolution) {
+    const list = this.transactions();
+    const tx = list.find(t => t.id === id);
+    if (!tx) return { error: 'Transaktion nicht gefunden.' };
+    if (tx.status !== 'pending' && tx.status !== 'unconfirmed') {
+      return { error: 'Diese Transaktion ist nicht offen (bereits geklärt).' };
+    }
+    if (resolution === 'paid') {
+      // Server hat (vermutlich) gezahlt: Baseline auf den aktuellen Stand
+      // setzen, damit derselbe Gewinn nicht noch einmal ausgezahlt wird.
+      tx.status = 'resolved_paid';
+      tx.resolvedAt = Date.now();
+      this.saveTx(tx);
+      const balance = this.manager.getBalance();
+      this.setPayroll({
+        balanceAtLastPay: balance !== null
+          ? balance
+          : (tx.balanceBefore !== undefined ? tx.balanceBefore - (tx.expectedTotal || 0) : null),
+        lastPaidAt: Date.now(),
+        lastPaidDay: todayStr()
+      });
+      logger.log(`[Payroll] ${id} als "bezahlt" geklärt - Baseline = ${balance !== null ? fmt(balance) : 'Fallback (alter Stand minus Erwartung)'}.`);
+      return { ok: true };
+    }
+    // Server hat (vermutlich) NICHT gezahlt: Baseline bleibt unverändert,
+    // ein erneuter Versuch ist möglich (nächster Automatikk-Lauf oder manuell).
+    tx.status = 'resolved_failed';
+    tx.resolvedAt = Date.now();
+    this.saveTx(tx);
+    logger.log(`[Payroll] ${id} als "fehlgeschlagen" geklärt - Baseline unverändert, nächsten Auszahlungslauf abwarten oder manuell auslösen.`);
+    return { ok: true };
   }
 
   // Anzeige-Daten für die Web-UI
@@ -150,6 +290,8 @@ class Payroll {
       ...pl,
       amount: (profit !== null && profit > 0) ? Math.floor(profit * (Number(pl.share) || 0) / 100) : 0
     }));
+    const open = this.openTransactions();
+    const txs = this.transactions();
     return {
       enabled: !!p.enabled,
       time: p.time || '18:00',
@@ -162,7 +304,8 @@ class Payroll {
       today: todayStr(),
       now: nowHHMM(),
       paying: this.paying,
-      lastResult: this.lastResult
+      unconfirmed: open.map(t => ({ id: t.id, ts: t.ts, expectedTotal: t.expectedTotal, players: t.players })),
+      transactions: txs.slice(-10).reverse()
     };
   }
 }

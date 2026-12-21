@@ -10,7 +10,8 @@
 // - Spielerbereich = letzte 36 Slots des Fensters (slots.length - 36)
 // - 2 Füll-Pässe (damit nichts übrig bleibt)
 // - Sell-Button-Erkennung über Name/Lore (bestätig/verkauf/confirm/sell/ja/accept)
-//   oder Item-ID (lime/green/emerald/check), Fallback: letzter belegter Top-Slot
+//   oder Item-ID (lime/green/emerald/check). Wird kein Button gefunden, wird
+//   abgebrochen und der Fehler geloggt - es wird NICHT blind irgendwo geklickt.
 // - Sell-Button wird mit LINKSKLICK (mode 0) gedrückt, NICHT mit Escape!
 const store = require('./store');
 const logger = require('./logger');
@@ -114,16 +115,14 @@ class SellMacro {
 
   // Sucht den Sell-Button im TOP-Bereich (0 .. playerStart-1).
   // Von hinten nach vorne (Buttons liegen meist rechts unten).
-  // Fallback: letzter belegter Top-Slot (wie beim Referenz-Macro).
+  // Kein Blind-Fallback mehr: ohne Treffer -> null, sellOnce bricht ab.
   findSellButton(window, playerStart) {
-    let fallback = null;
     for (let i = playerStart - 1; i >= 0; i--) {
       const item = window.slots[i];
       if (!item) continue;
-      if (fallback === null) fallback = i;
       if (this.isSellButton(item)) return i;
     }
-    return fallback;
+    return null;
   }
 
   // Anzahl Items im Spielerbereich des Fensters
@@ -183,8 +182,14 @@ class SellMacro {
 
       let rounds = 0;    // wie oft der Sell-Button geklickt wurde
       let clicks = 0;    // Shift-Klicks insgesamt
+      let disconnected = false;
 
       for (let cycle = 0; cycle < MAX_CYCLES; cycle++) {
+        if (!this.manager.connected || !this.manager.bot) {
+          disconnected = true;
+          logger.log('[Sell-Macro] Verbindung verloren - Verkauf abgebrochen (zählt NICHT als Verkauf).');
+          break;
+        }
         if (bot.currentWindow !== window) {
           logger.log('[Sell-Macro] Fenster wurde vom Server geschlossen - Runde beendet.');
           break;
@@ -209,7 +214,7 @@ class SellMacro {
         // 2) Sell-Button suchen
         const sellSlot = this.findSellButton(window, playerStart);
         if (sellSlot === null) {
-          logger.log('[Sell-Macro] Kein Sell-Button im Top-Bereich gefunden - Abbruch dieser Runde.');
+          logger.log('[Sell-Macro] FEHLER: Kein Sell-Button im Top-Bereich gefunden (unerwarteter GUI-Zustand) - Abbruch, es wird nicht blind geklickt.');
           break;
         }
         const btn = window.slots[sellSlot];
@@ -236,12 +241,18 @@ class SellMacro {
       try { bot.closeWindow(window); } catch (e) { /* ignorieren */ }
       logger.log('[Sell-Macro] Fenster geschlossen - Verkaufsrunde fertig.');
 
-      // Zeitstempel + Zähler erst NACH komplettem Cycle setzen
+      // Zeitstempel (Backoff) in jedem Fall setzen - der Zähler aber NUR
+      // bei echtem Erfolg: rounds > 0 und Verbindung bis zum Ende intakt.
+      // Sonst würde ein Fehlschlag als erfolgter Verkauf buchen.
       this.manager.lastSellAt = Date.now();
-      this.manager.sellCount++;
       this.lastFullSellAt = Date.now();
-      this.persist();
-      return rounds > 0;
+      if (rounds > 0 && !disconnected) {
+        this.manager.sellCount++;
+        this.persist();
+        return true;
+      }
+      logger.log(`[Sell-Macro] FEHLSCHLAG (zählt nicht): ${disconnected ? 'Verbindung während des Verkaufs verloren' : 'Sell-Button nie geklickt (rounds=0)'}.`);
+      return false;
     } catch (e) {
       logger.log(`[Sell-Macro] Fehler beim Verkaufen: ${e.message}`);
       return false;

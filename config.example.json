@@ -3,6 +3,7 @@
   "_hinweis_account": "auth: 'offline' = Server läuft mit online-mode=false (kein Login nötig). auth: 'microsoft' = Premium-Server; beim ersten Start zeigt das Web-Interface einen Login-Code (microsoft.com/link).",
   "_hinweis_web": "password UNBEDINGT ändern, bevor das Projekt auf einen Gratis-Host deployt wird!",
   "_hinweis_render": "Auf Render.com wird diese Datei NICHT hochgeladen. Dort im Dashboard diese Umgebungsvariablen setzen: SERVER_HOST, SERVER_PORT, SERVER_VERSION, ACCOUNT_USERNAME, ACCOUNT_AUTH (z.B. microsoft) und WEB_PASSWORD (dein Web-Login-Passwort).",
+  "_hinweis_sync": "Optional, aber auf Hostern mit flüchtigem Dateisystem (Render Free) EMPFOHLEN, damit der Bot nach Neustarts NICHT mehr neu bei Microsoft anmelden muss: SYNC_TOKEN (GitHub Personal Access Token mit Repo-Zugriff), SYNC_KEY (langer Zufalls-Geheimtext), SYNC_REPO (z.B. Simeon0605/hugosmp-sell-bot), SYNC_BRANCH (Standard 'main' - dieses Repo nutzt 'master'!). Die Sicherung (Token-Cache + state.json + Stats-Historie) liegt VERSCHLÜSSELTT (AES-256-GCM) als bot-sync.enc/bot-stats.enc im Repo - ohne SYNC_KEY unbrauchbar. Sync nur auf EINER Instanz aktivieren.",
   "server": {
     "host": "deine-server-ip-hier",
     "port": 25565,

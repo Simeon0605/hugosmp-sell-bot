@@ -50,6 +50,7 @@
           <div class="row"><span>Verkäufe</span><b id="st-sellcount">–</b></div>
           <div class="row"><span>Letzter Verkauf</span><b id="st-lastsell">–</b></div>
           <div class="row"><span>Nächster Reconnect</span><b id="st-reconnect">–</b></div>
+          <div class="row"><span>Server-Last</span><b id="st-monitor">–</b></div>
           <div class="bars">
             <div class="bar"><span>❤️</span><div><i id="bar-health"></i></div><b id="st-health">–</b></div>
             <div class="bar"><span>🍗</span><div><i id="bar-food"></i></div><b id="st-food">–</b></div>
@@ -113,6 +114,7 @@
         <!-- Payroll -->
         <div class="card wide">
           <h2>💰 Payroll (Gewinn teilen)</h2>
+          <div id="pr-unconfirmed" class="banner hidden"></div>
           <div class="row"><span>Kontostand</span><b id="pr-balance">–</b></div>
           <div class="row"><span>Gewinn seit letzter Auszahlung</span><b id="pr-profit">–</b></div>
           <div class="row"><span>Letzte Auszahlung</span><b id="pr-lastpaid">–</b></div>
@@ -126,7 +128,7 @@
           <label class="field">Täglich um (Uhrzeit)
             <input id="pr-time" type="time">
           </label>
-          <p class="muted small">Jeden Tag um dieser Uhrzeit wird der <b>Gewinn</b> (Kontostand minus Kontostand bei der letzten Auszahlung) geteilt und per /pay geschickt. Anteile müssen zusammen 100 % ergeben. Hinweis: Der Server zeigt den Kontostand nur gerundet (z.B. 1,70M) – kleine Beträge können leicht abweichen.</p>
+          <p class="muted small">Jeden Tag um dieser Uhrzeit wird der <b>Gewinn</b> (Kontostand minus Kontostand bei der letzten Auszahlung) geteilt und per /pay geschickt. Anteile dürfen zusammen maximal 100 % sein – was übrig bleibt, behält der Bot. Hinweis: Der Server zeigt den Kontostand nur gerundet (z.B. 1,70M) – kleine Beträge können leicht abweichen.</p>
           <div id="pr-players" class="pr-players"></div>
           <div class="two-cols">
             <label class="field">Spielername
@@ -141,6 +143,7 @@
             <button id="pr-run" class="btn primary">💸 Jetzt auszahlen</button>
           </div>
           <p id="pr-msg" class="msg"></p>
+          <div id="pr-tx" class="pr-tx"></div>
         </div>
 
         <!-- Befehl / Chat -->
@@ -157,47 +160,28 @@
           <p id="cmd-msg" class="msg"></p>
         </div>
 
-        <!-- Tastatur-Steuerung -->
-        <div class="card wide">
-          <h2>⌨️ Tastatur-Steuerung</h2>
-          <p class="muted small">Tasten <b>gedrückt halten</b> zum Laufen. Der Bot kann alles, was der Server mitbekommt: Laufen, Springen, Schleichen, Sprint, Slots 1-9, Q (Item wegwerfen), F (Hand wechseln). Tasten wie <b>Y</b> sind nur im echten Minecraft-Client sichtbar – dafür gibt es den Sell-Macro-Befehl.</p>
-          <div class="kbd-grid">
-            <span></span>
-            <button class="kbtn" data-control="forward">W</button>
-            <span></span>
-            <button class="kbtn" data-control="left">A</button>
-            <button class="kbtn" data-control="back">S</button>
-            <button class="kbtn" data-control="right">D</button>
-          </div>
-          <div class="kbd-row">
-            <button class="kbtn grow" data-control="jump">⬆ Springen</button>
-            <button class="kbtn grow" data-control="sneak">Schleichen</button>
-            <button class="kbtn grow" data-control="sprint">Sprint</button>
-          </div>
-          <div class="kbd-row hotbar">
-            <button class="kbtn" data-key="1">1</button>
-            <button class="kbtn" data-key="2">2</button>
-            <button class="kbtn" data-key="3">3</button>
-            <button class="kbtn" data-key="4">4</button>
-            <button class="kbtn" data-key="5">5</button>
-            <button class="kbtn" data-key="6">6</button>
-            <button class="kbtn" data-key="7">7</button>
-            <button class="kbtn" data-key="8">8</button>
-            <button class="kbtn" data-key="9">9</button>
-            <button class="kbtn" data-key="q">Q</button>
-            <button class="kbtn" data-key="f">F</button>
-          </div>
-          <div class="kbd-row">
-            <input id="key-input" type="text" placeholder="Taste (z. B. w, 3, q, f) ..." maxlength="10">
-            <button id="key-btn" class="btn">Taste drücken</button>
-          </div>
-          <p id="kbd-msg" class="msg"></p>
-        </div>
       </section>
 
+      <!-- Verdienst & Online-Zeiten (Graphen) -->
       <section class="card wide">
-        <h2>Server-Chat (Live)</h2>
-        <div id="chat-log" class="chatlog"></div>
+        <h2>📈 Verdienst &amp; Online-Zeiten</h2>
+        <div class="range-row">
+          <button class="btn small range-btn" data-range="1h">1 Std</button>
+          <button class="btn small range-btn" data-range="6h">6 Std</button>
+          <button class="btn small range-btn active" data-range="24h">24 Std</button>
+          <button class="btn small range-btn" data-range="7d">7 Tage</button>
+          <span id="stats-health" class="stats-health muted small">–</span>
+        </div>
+        <div class="stats-summary">
+          <div class="sg"><span>Verdienst im Zeitraum</span><b id="sg-earned">–</b></div>
+          <div class="sg"><span>Verkäufe</span><b id="sg-sells">–</b></div>
+          <div class="sg"><span>Online-Zeit-Anteil</span><b id="sg-online">–</b></div>
+          <div class="sg"><span>Längste Offline-Zeit</span><b id="sg-offline">–</b></div>
+        </div>
+        <canvas id="earnings-chart"></canvas>
+        <canvas id="online-chart"></canvas>
+        <div class="chart-axis"><span id="axis-from">–</span><span id="axis-mid">–</span><span id="axis-to">–</span></div>
+        <p class="muted small">Der Graph zeigt den Kontostand-Verlauf (Verdienst = Ende minus Anfang; der Server zeigt nur gerundet, z. B. 1,70M, und Payroll-Auszahlungen senken den Kontostand). <b style="color:#f87171">Rote Flächen</b> = Bot war offline. Unten die Online-Leiste (grün = online).</p>
       </section>
 
       <section class="card wide">

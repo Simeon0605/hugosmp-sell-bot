@@ -1,26 +1,21 @@
 // Stündliche Wartung für den Bot:
-// 1. Einmal pro Stunde (zufälliger Zeitpunkt) logout + wieder login
-//    -> wirkt menschlicher, verhindert "eingeschlafene" Sessions
-// 2. Einmal pro Stunde "/home farm" -> Bot bleibt sicher an der Farm
-// 3. Direkt nach dem Einloggen einmal "/home farm" (kleine Verzögerung)
+// 1. Einmal pro Stunde "/home farm" -> Bot bleibt sicher an der Farm
+// 2. Direkt nach dem Einloggen einmal "/home farm" (kleine Verzögerung)
+//
+// Der frühere stündliche Re-Login (alle 50-70 Min) wurde ENTFERNT:
+// er war nicht essenziell, erzeugte Microsoft-Auth-Last (Drosselungs-
+// risiko) und Crash-Flächen. AFK-Guard + Auto-Reconnect bleiben.
 const logger = require('./logger');
 
 const HOME_COMMAND = '/home farm';
 const HOME_EVERY_MS = 60 * 60 * 1000;        // 1 Stunde
-const RELOG_MIN_MS = 50 * 60 * 1000;         // frühestens nach 50 Min
-const RELOG_MAX_MS = 70 * 60 * 1000;         // spätestens nach 70 Min
-const RECONNECT_AFTER_RELOG_MS = 5000;       // Pause zwischen Logout und Login
 const HOME_AFTER_SPAWN_DELAY_MS = 8000;      // nach Spawn kurz warten, dann /home farm
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 class HourlyMaintenance {
   constructor(manager, sellMacro) {
     this.manager = manager;
     this.sellMacro = sellMacro || null;
     this.homeTimer = null;
-    this.relogTimer = null;
-    this.relogging = false;
     manager.on('spawn', () => this.onSpawn());
   }
 
@@ -29,8 +24,7 @@ class HourlyMaintenance {
     // /home farm: jede Stunde (leicht zufällig gestreut)
     const homeDelay = HOME_EVERY_MS + Math.floor(Math.random() * 5 * 60 * 1000);
     this.homeTimer = setInterval(() => this.sendHome(), homeDelay);
-    this.scheduleRelog();
-    logger.log('Stündliche Wartung aktiv: /home farm jede Stunde + zufälliger Relog.');
+    logger.log('Stündliche Wartung aktiv: /home farm jede Stunde.');
   }
 
   onSpawn() {
@@ -45,7 +39,12 @@ class HourlyMaintenance {
   }
 
   sendHome() {
-    if (!this.manager.connected || this.relogging) return;
+    if (!this.manager.connected) return;
+    // Sell-Macro darf nicht mitten im Verkauf unterbrochen werden
+    if (this.sellMacro && this.sellMacro.selling) {
+      logger.log(`Stündlich: ${HOME_COMMAND} verschoben - Sell-Macro verkauft gerade noch.`);
+      return;
+    }
     try {
       this.manager.sendCommand(HOME_COMMAND);
       logger.log(`Stündlich: ${HOME_COMMAND} gesendet.`);
@@ -54,53 +53,8 @@ class HourlyMaintenance {
     }
   }
 
-  // Nächsten Relog zufällig in der Zukunft planen (ca. alle Stunde)
-  scheduleRelog() {
-    if (this.relogTimer) clearTimeout(this.relogTimer);
-    const delay = RELOG_MIN_MS + Math.floor(Math.random() * (RELOG_MAX_MS - RELOG_MIN_MS));
-    const min = Math.round(delay / 60000);
-    logger.log(`Nächster Relog in ca. ${min} Minuten (zufällig).`);
-    this.relogTimer = setTimeout(async () => {
-      this.relogTimer = null;
-      await this.doRelog();
-      this.scheduleRelog(); // danach wieder neu planen
-    }, delay);
-  }
-
-  async doRelog() {
-    if (this.relogging) return;
-    if (!this.manager.connected) {
-      // Bot ist eh offline (Auto-Reconnect läuft) -> nichts zu tun
-      return;
-    }
-    this.relogging = true;
-    try {
-      // Sell-Macro darf nicht mitten im Verkauf unterbrochen werden
-      if (this.sellMacro && this.sellMacro.selling) {
-        logger.log('Relog verschoben - Sell-Macro verkauft gerade noch.');
-        await sleep(15000);
-        if (this.sellMacro.selling) await sleep(15000);
-      }
-      if (!this.manager.connected) return;
-
-      logger.log('Stündlicher Relog startet: Bot loggt sich aus und wieder ein ...');
-      this.manager.disconnect();
-      await sleep(RECONNECT_AFTER_RELOG_MS);
-      // Wichtig: connect() setzt manualStop selbst zurück. Der alte
-      // manualStop-Check hat den Relog IMMER abgebrochen (disconnect()
-      // setzt das Flag), und der Bot blieb dann offline.
-      this.manager.connect();
-      logger.log('Relog: Verbindung wird wieder aufgebaut ...');
-    } catch (e) {
-      logger.log(`Relog fehlgeschlagen: ${e.message}`);
-    } finally {
-      this.relogging = false;
-    }
-  }
-
   stop() {
     if (this.homeTimer) { clearInterval(this.homeTimer); this.homeTimer = null; }
-    if (this.relogTimer) { clearTimeout(this.relogTimer); this.relogTimer = null; }
   }
 }
 

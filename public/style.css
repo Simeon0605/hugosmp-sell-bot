@@ -239,49 +239,6 @@ header h1 { font-size: 1.25rem; margin: 0; }
 .chatline .text { overflow-wrap: anywhere; white-space: pre-wrap; }
 .log-empty { color: #5b6880; }
 
-/* ---------- Tastatur-Steuerung ---------- */
-.kbd-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(70px, 90px));
-  gap: 8px;
-  justify-content: center;
-  margin: 14px 0 10px;
-}
-.kbd-row {
-  display: flex;
-  gap: 8px;
-  justify-content: center;
-  flex-wrap: wrap;
-  margin: 8px 0;
-}
-.kbd-row input {
-  flex: 1;
-  min-width: 160px;
-  max-width: 320px;
-}
-.kbtn {
-  padding: 14px 10px;
-  min-width: 64px;
-  background: #161b28;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  color: var(--text);
-  font-size: 0.95rem;
-  font-weight: 700;
-  cursor: pointer;
-  user-select: none;
-  -webkit-user-select: none;
-  touch-action: none;
-  transition: background 0.08s, border-color 0.08s;
-}
-.kbtn:hover { border-color: var(--accent); }
-.kbtn:active, .kbtn.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-}
-.kbtn.grow { flex: 1; min-width: 110px; }
-.hotbar .kbtn { flex: 0 1 52px; min-width: 44px; padding: 10px 4px; }
 .small { font-size: 0.85rem; }
 
 /* ---------- Payroll ---------- */
@@ -312,4 +269,70 @@ header h1 { font-size: 1.25rem; margin: 0; }
 .pr-remove {
   min-width: 34px;
   padding: 4px 10px;
+}
+
+/* Unbestätigte Zahlungen (Warnbanner) + Zahlungshistorie */
+#pr-unconfirmed {
+  max-width: none;
+  margin: 0 0 12px;
+}
+.pr-tx { margin-top: 10px; }
+.pr-txline {
+  padding: 4px 0;
+  border-bottom: 1px dashed #232d45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Stats / Graphen ---------- */
+.range-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.range-row .btn { margin-top: 0; }
+.range-btn.active {
+  background: var(--accent-dark);
+  border-color: var(--accent-dark);
+  color: #fff;
+}
+.stats-health { margin-left: auto; }
+.stats-health.ok { color: var(--accent); }
+.stats-health.warn { color: var(--warn); }
+
+.stats-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.sg {
+  background: #141a26;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sg span { color: var(--muted); font-size: 0.8rem; }
+.sg b { font-size: 1.05rem; }
+
+#earnings-chart,
+#online-chart {
+  width: 100%;
+  display: block;
+  background: #0b0f1a;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+#earnings-chart { margin-bottom: 8px; }
+.chart-axis {
+  display: flex;
+  justify-content: space-between;
+  color: #5b6880;
+  font-size: 0.75rem;
+  margin-top: 6px;
 }

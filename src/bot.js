@@ -1,20 +1,20 @@
 // Bot-Manager: hält die mineflayer-Verbindung 24/7 am Leben
-// (Auto-Reconnect bei Kick/Fehler, Death-Respawn, Chat-Log, Status)
+// (Auto-Reconnect bei Kick/Fehler, Death-Respawn, Status)
+//
+// Bewusst ENTFERNT (unnötige Features / CPU- und Memory-Last):
+// - Tastatur-Steuerung (setControl/pressKey)
+// - Server-Live-Chat (messagestr/actionBar/title-Handler + chatLog)
+// - playerlist_header-Handler (JSON.stringify + Regex pro Tablisten-Update)
+// - bossBar-Handler (Tombola-Countdown tickt jede Sekunde)
+// - scoreboard-Debug-Logging (scoreboardCreated/scoreUpdated/display_objective)
+// Geblieben ist, was für Sell-Macro, Payroll und Status essenziell ist.
 const mineflayer = require('mineflayer');
 const { EventEmitter } = require('events');
 const fs = require('fs');
 const path = require('path');
 const logger = require('./logger');
 
-const MAX_CHAT = 150;
-
 class BotManager extends EventEmitter {
-  // Eine Zeile in den Chat-Log schreiben (mit Zeit, max 150)
-  pushChat(text) {
-    this.chatLog.push({ time: Date.now(), text });
-    if (this.chatLog.length > MAX_CHAT) this.chatLog.shift();
-  }
-
   constructor(config) {
     super();
     this.config = config;
@@ -31,17 +31,10 @@ class BotManager extends EventEmitter {
     this.manualStop = false; // true = User hat "Trennen" gedrückt -> kein Auto-Reconnect
     this.needsLogin = false; // Microsoft-Device-Code wartet auf Eingabe
     this.loginCode = null;   // { code, uri }
-    this.chatLog = [];
-    this.lastActionBar = null; // { time, text } - z.B. /bal-Ergebnis
-    this.lastBossBar = null;   // letzter lesbarer Bossbar-Text (HugoSMP: Coins/Infos)
     this.kickBackoffLong = false; // true = Kick "bereits auf dem Server" -> längeres Backoff
     // Projektlokaler Login-Cache (Tokens), damit "neu verbinden" über
     // clearLoginCache() möglich ist, ohne den .minecraft-Cache anzufassen
     this.profilesFolder = path.join(__dirname, '..', 'nmp-cache');
-  }
-
-  getChat(n = 60) {
-    return this.chatLog.slice(-n);
   }
 
   connect() {
@@ -106,49 +99,9 @@ class BotManager extends EventEmitter {
       this.emit('spawn');
     });
 
-    bot.on('messagestr', (msg) => {
-      this.chatLog.push({ time: Date.now(), text: msg });
-      if (this.chatLog.length > MAX_CHAT) this.chatLog.shift();
-    });
-
-    // ActionBar (Text über der Hotbar): HugoSMP zeigt dort z.B. /bal-Ergebnisse
-    bot.on('actionBar', (msg) => {
-      const text = typeof msg === 'string' ? msg : (msg && msg.toString ? msg.toString() : '');
-      if (!text) return;
-      this.chatLog.push({ time: Date.now(), text: `[ActionBar] ${text}` });
-      if (this.chatLog.length > MAX_CHAT) this.chatLog.shift();
-      this.lastActionBar = { time: Date.now(), text };
-    });
-
-    // Titles (HugoSMP zeigt evtl. Meldungen dort)
-    bot.on('title', (title, subTitle) => {
-      try {
-        const t = title ? String(title.toString()) : '';
-        const st = subTitle ? String(subTitle.toString()) : '';
-        if (!t && !st) return;
-        this.pushChat(`[Title] ${t} | ${st}`);
-      } catch (e) { /* ignore */ }
-    });
-
-    // Scoreboard/Sidebar: HugoSMP zeigt evtl. Kontostand in der Sidebar
-    bot.on('scoreboardCreated', (sb) => {
-      try { logger.log(`[Scoreboard] erstellt: "${sb.name}" Titel: ${sb.title ? sb.title.toString() : '?'}`); } catch (e) { /* ignore */ }
-    });
-    bot.on('scoreUpdated', (sb, score) => {
-      try {
-        if (!sb || sb.name !== 'main') return;
-        const text = score && score.displayName ? String(score.displayName.toString()) : (score ? score.name : '?');
-        const val = score ? score.value : null;
-        const key = `${text}|${val}`;
-        if (key !== this._lastSidebarLineKey) {
-          this._lastSidebarLineKey = key;
-          logger.log(`[Sidebar] ${text} = ${val}`);
-        }
-      } catch (e) { /* ignore */ }
-    });
-    bot._client.on('scoreboard_display_objective', (data) => {
-      try { logger.log(`[Sidebar] Position ${data.position} -> "${data.name}"`); } catch (e) { /* ignore */ }
-    });
+    // Scoreboard/Sidebar wird von mineflayer selbst gepflegt (bot.scoreboards);
+    // hier braucht es KEINE Extra-Handler - getSidebar()/getBalance() lesen
+    // den aktuellen Stand bei Bedarf direkt. (Debug-Logging entfernt: CPU-Last.)
 
     bot.on('kicked', (reason) => {
       this.lastKickReason = typeof reason === 'string'
@@ -158,43 +111,6 @@ class BotManager extends EventEmitter {
       // drosselt nach zu vielen Logins). Längeres Backoff merken.
       this.kickBackoffLong = /bereits|already/i.test(this.lastKickReason);
       logger.log(`Gekickt: ${this.lastKickReason}`);
-    });
-
-    // Bossbar: HugoSMP zeigt dort nur Server-Werbung (Tombola-Countdown tickt
-    // jede Sekunde!) -> NICHT in den Chat-Log (Flut). Nur Status-Feld.
-    const onBossBar = (bar) => {
-      try {
-        const text = bar && bar.title ? String(bar.title.toString()) : '';
-        if (text) this.lastBossBar = text;
-      } catch (e) { /* ignore */ }
-    };
-    bot.on('bossBarUpdated', onBossBar);
-    bot.on('bossBarCreated', onBossBar);
-
-    // Tab-Liste (Header/Footer): HugoSMP zeigt dort evtl. den Kontostand.
-    // Text roh aus dem Chat-JSON/NBT extrahieren (alle "text"-Werte).
-    const chatToText = (obj) => {
-      try {
-        const s = JSON.stringify(obj);
-        const re = /"text"\s*:\s*"((?:[^"\\]|\\.)*)"/g;
-        let out = ''; let m;
-        while ((m = re.exec(s)) !== null) { out += m[1]; }
-        return out;
-      } catch (e) { return ''; }
-    };
-    bot._client.on('playerlist_header', (data) => {
-      try {
-        const header = data && data.header ? chatToText(data.header) : '';
-        const footer = data && data.footer ? chatToText(data.footer) : '';
-        this.tabHeader = header || null;
-        this.tabFooter = footer || null;
-        const changed = footer !== this._lastTabFooter || header !== this._lastTabHeader;
-        if (changed && (header || footer)) {
-          this._lastTabHeader = header;
-          this._lastTabFooter = footer;
-          logger.log(`[TabListe] Kopf: ${header || '-'} | Fuß: ${footer || '-'}`);
-        }
-      } catch (e) { /* ignore */ }
     });
 
     bot.on('death', () => {
@@ -208,6 +124,10 @@ class BotManager extends EventEmitter {
       this.spawnedAt = null;
       logger.log(`Verbindung getrennt${reason ? ` (${reason})` : ''}.`);
       this.emit('end');
+      // Memory-Leak-Fix: alte Bot-Instanz SOFORT entsorgen (Listener
+      // entfernen, Referenz freigeben). Vorher hing die tote Instanz mit
+      // allen Listenern bis zum nächsten connect() im Speicher.
+      this.retireBot(bot);
       if (this.manualStop) {
         logger.log('Bot bleibt getrennt (manuell gestoppt). Über "Verbinden" wieder starten.');
         return;
@@ -215,6 +135,16 @@ class BotManager extends EventEmitter {
       this.scheduleReconnect(this.kickBackoffLong ? 60000 : null);
       this.kickBackoffLong = false;
     });
+  }
+
+  // Alte Bot-Instanz sauber entsorgen: alle Listener entfernen, Verbindung
+  // schließen, Referenz freigeben. Verhindert Memory-Leaks bei Reconnects
+  // und doppelt gestartete Reconnect-Loops.
+  retireBot(bot) {
+    if (!bot) return;
+    try { bot.removeAllListeners(); } catch (e) { /* ignore */ }
+    try { bot.quit(); } catch (e) { /* ignore */ }
+    if (this.bot === bot) this.bot = null;
   }
 
   scheduleReconnect(minDelayMs) {
@@ -238,23 +168,17 @@ class BotManager extends EventEmitter {
       this.reconnectTimer = null;
     }
     this.reconnectAttempts = 0;
-    const old = this.bot;
-    this.bot = null;
+    this.retireBot(this.bot);
     this.connected = false;
     this.connecting = false;
-    if (old) {
-      old.removeAllListeners(); // quit() soll keinen Auto-Reconnect doppelt starten
-      // No-Op-Handler: falls der alte Auth-Flow noch feuert, darf nichts crashen
-      old.on('error', () => {});
-      old.on('end', () => {});
-      old.on('kicked', () => {});
-      try { old.quit(); } catch (e) { /* ignore */ }
-    }
     this.connect();
   }
 
   // Löscht alle gecachten Microsoft-Tokens -> nächster Verbindungsversuch
-  // erzwingt einen frischen Device-Code-Login
+  // erzwingt einen frischen Device-Code-Login.
+  // WICHTIG: wird NUR über den "Microsoft neu verbinden"-Button gerufen.
+  // Bei normalen Disconnects/Neustarts darf der Cache NIEMALS gelöscht
+  // werden - sonst müsste der Nutzer sich ständig neu bei Microsoft anmelden.
   clearLoginCache() {
     try {
       if (!fs.existsSync(this.profilesFolder)) return;
@@ -283,93 +207,12 @@ class BotManager extends EventEmitter {
       this.reconnectTimer = null;
       this.nextReconnectAt = null;
     }
-    const old = this.bot;
-    this.bot = null;
+    this.retireBot(this.bot);
     this.connected = false;
     this.connecting = false;
     this.needsLogin = false;
     this.loginCode = null;
-    if (old) {
-      old.removeAllListeners();
-      old.on('error', () => {});
-      old.on('end', () => {});
-      old.on('kicked', () => {});
-      try { old.quit(); } catch (e) { /* ignore */ }
-    }
     logger.log('Bot wurde manuell getrennt (Disconnect).');
-  }
-
-  // Tasten gedrückt halten / loslassen (W, A, S, D, Springen, Schleichen, Sprint)
-  setControl(control, state) {
-    const allowed = ['forward', 'back', 'left', 'right', 'jump', 'sneak', 'sprint'];
-    if (!allowed.includes(control)) throw new Error(`Unbekannte Steuerung: ${control}`);
-    if (!this.connected || !this.bot) throw new Error('Bot ist nicht online');
-    this.bot.setControlState(control, !!state);
-    return `${control} ${state ? 'gedrückt' : 'losgelassen'}`;
-  }
-
-  // Einzelne Taste drücken (kurz antippen)
-  pressKey(key) {
-    const k = String(key || '').trim().toLowerCase();
-    if (!k) throw new Error('Keine Taste angegeben');
-    if (!this.connected || !this.bot) throw new Error('Bot ist nicht online');
-    const bot = this.bot;
-
-    // Zahl 1-9 -> Hotbar-Slot
-    if (/^[1-9]$/.test(k)) {
-      bot.setQuickBarSlot(Number(k) - 1);
-      logger.log(`Taste ${k}: Hotbar-Slot ${k} gewählt.`);
-      return `Hotbar-Slot ${k} gewählt`;
-    }
-
-    // Q -> Item aus der Hand fallen lassen
-    if (k === 'q') {
-      const item = bot.heldItem;
-      if (!item) {
-        logger.log('Taste Q: Kein Item in der Hand.');
-        return 'Kein Item in der Hand';
-      }
-      try {
-        bot.toss(item.type, item.metadata, 1);
-        logger.log(`Taste Q: 1x ${item.name} fallen gelassen.`);
-        return `1x ${item.name} fallen gelassen`;
-      } catch (e) {
-        throw new Error(`Wegwerfen fehlgeschlagen: ${e.message}`);
-      }
-    }
-
-    // F -> Haupthand/Offhand tauschen
-    if (k === 'f') {
-      try {
-        bot._client.write('swap_hands', { hand: 0 });
-        logger.log('Taste F: Hände getauscht.');
-        return 'Hände getauscht';
-      } catch (e) {
-        throw new Error('Handwechsel wird von der Server-Version nicht unterstützt');
-      }
-    }
-
-    // WASD / Space / Shift / Strg -> kurz antippen
-    const tapMap = {
-      w: 'forward', a: 'left', s: 'back', d: 'right',
-      space: 'jump', leertaste: 'jump',
-      shift: 'sneak', strg: 'sprint', ctrl: 'sprint',
-      forward: 'forward', back: 'back', left: 'left', right: 'right',
-      jump: 'jump', sneak: 'sneak', sprint: 'sprint'
-    };
-    if (tapMap[k]) {
-      const control = tapMap[k];
-      bot.setControlState(control, true);
-      setTimeout(() => {
-        try { bot.setControlState(control, false); } catch (e) { /* Bot evtl. offline */ }
-      }, 400);
-      logger.log(`Taste ${k.toUpperCase()} angetippt (${control}).`);
-      return `${k.toUpperCase()} angetippt`;
-    }
-
-    // Buchstaben wie y sind clientseitig - der Server sieht davon nichts
-    logger.log(`Taste "${k}" hat keine Server-Wirkung - der Bot kann nur: Laufen, Springen, Schleichen, Sprint, Slot 1-9, Q, F.`);
-    throw new Error(`Taste "${k}" kann der Bot nicht drücken - nur Laufen, 1-9, Q, F`);
   }
 
   onError(err) {
@@ -413,7 +256,7 @@ class BotManager extends EventEmitter {
     logger.log(`Chat gesendet: ${msg}`);
   }
 
-  // Sidebar-Scoreboard "main" (HugoSMP zeigt dort vermutlich Coins/Stats)
+  // Sidebar-Scoreboard "main" (HugoSMP zeigt dort den Kontostand)
   getSidebar() {
     try {
       const bot = this.bot;
@@ -476,10 +319,6 @@ class BotManager extends EventEmitter {
         : null,
       needsLogin: this.needsLogin,
       loginCode: this.loginCode,
-      lastBossBar: this.lastBossBar,
-      lastActionBar: this.lastActionBar,
-      tabHeader: this.tabHeader || null,
-      tabFooter: this.tabFooter || null,
       sidebar: this.getSidebar(),
       balance: this.getBalance(),
       window: this.connected && bot && bot.currentWindow

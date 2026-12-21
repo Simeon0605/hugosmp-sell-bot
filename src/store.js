@@ -21,7 +21,11 @@ const DEFAULTS = {
     time: '18:00',
     balanceAtLastPay: null,
     lastPaidAt: null,
-    lastPaidDay: null
+    lastPaidDay: null,
+    // Ledger der Auszahlungen (Bestätigung + Verlauf):
+    // [{ id, ts, trigger, balanceBefore, balanceAfter, profit, expectedTotal,
+    //    players: [{ name, amount, sent, note }], status, note, delta }]
+    transactions: []
   }
 };
 
