@@ -65,3 +65,31 @@ test('enabled nur bei vollständigen SYNC_*-Variablen', () => {
     else process.env[k] = v;
   }
 });
+
+test('isEmptyJson erkennt leere Platzhalter', () => {
+  assert.strictEqual(StateSync.isEmptyJson('{}'), true);
+  assert.strictEqual(StateSync.isEmptyJson('  {} \n'), true);
+  assert.strictEqual(StateSync.isEmptyJson(''), true);
+  assert.strictEqual(StateSync.isEmptyJson('{"a":1}'), false);
+  assert.strictEqual(StateSync.isEmptyJson('null'), false);
+});
+
+test('shouldRestore: leeres Backup nie, echte lokale Datei gewinnt', () => {
+  const os = require('os');
+  const fsx = require('fs');
+  const pathx = require('path');
+  const dir = fsx.mkdtempSync(pathx.join(os.tmpdir(), 'synctest-'));
+  const missing = pathx.join(dir, 'nicht-da.json');
+  const emptyLocal = pathx.join(dir, 'leer.json');
+  const realLocal = pathx.join(dir, 'echt.json');
+  fsx.writeFileSync(emptyLocal, '{}');
+  fsx.writeFileSync(realLocal, '{"token":"echt"}');
+  // Leeres Backup wird nie geschrieben (Vergiftungsschutz)
+  assert.strictEqual(StateSync.shouldRestore('{}', missing), false);
+  // Echtes Backup auf fehlende lokale Datei -> schreiben (flüchtige Platte)
+  assert.strictEqual(StateSync.shouldRestore('{"token":"x"}', missing), true);
+  // Echtes Backup auf "{}"-verseuchte lokale Datei -> ersetzen ist OK
+  assert.strictEqual(StateSync.shouldRestore('{"token":"x"}', emptyLocal), true);
+  // Echtes Backup auf ECHTE lokale Datei -> lokal gewinnt (Ledger-Schutz)
+  assert.strictEqual(StateSync.shouldRestore('{"token":"alt"}', realLocal), false);
+});

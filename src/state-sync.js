@@ -34,6 +34,33 @@ function keyFromSecret(secret) {
   return crypto.scryptSync(secret, SALT, 32);
 }
 
+// true wenn Inhalt leer ist ("{}" oder leer) - prismarine-auth schreibt solche
+// Platzhalter bei abgebrochenen/fehlgeschlagenen Logins. Diese DÜRFEN weder
+// ins Backup noch zurück ins Projekt geschrieben werden (Vergiftungsschutz).
+function isEmptyJson(content) {
+  if (typeof content !== 'string') return false;
+  const t = content.trim();
+  return t === '' || t === '{}';
+}
+
+// Lokale Datei hat echten (nicht-leeren) Inhalt?
+function localHasRealContent(abs) {
+  try {
+    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) return false;
+    return !isEmptyJson(fs.readFileSync(abs, 'utf8'));
+  } catch (e) { return false; }
+}
+
+// Restore-Regel (pur, testbar): Backup-Datei für diesen Pfad schreiben?
+// 1. Leere Platzhalter nie. 2. Echte lokale Datei ist authoritative (schützt
+// frischen Payroll-Ledger/Token-Cache bei Neustarts mit erhaltener Platte).
+// 3. Sonst (flüchtige Platte: Datei fehlt) Backup übernehmen.
+function shouldRestore(backupText, localAbs) {
+  if (isEmptyJson(backupText)) return false;
+  if (localHasRealContent(localAbs)) return false;
+  return true;
+}
+
 class StateSync {
   constructor() {
     this.token = process.env.SYNC_TOKEN || '';
@@ -54,13 +81,18 @@ class StateSync {
 
   // Kritische Dateien: state.json (Payroll-Baseline, Ledger, Sell-Config)
   // und der Microsoft-Token-Cache. Klein (~kB) - darf oft pushed werden.
+  // Keys IMMER in Linux-Form (Slash) - auch unter Windows: sonst passt die
+  // Restore-Regex (nmp-cache\/...) nicht und der Token-Cache wird nie wieder
+  // eingespielt. Leere "{}"-Platzhalter werden übersprungen (Vergiftungsschutz).
   collectCritical() {
     const files = {};
     const add = (rel) => {
       try {
         const abs = path.join(ROOT, rel);
         if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-          files[rel] = fs.readFileSync(abs, 'utf8');
+          const content = fs.readFileSync(abs, 'utf8');
+          if (isEmptyJson(content)) return;
+          files[rel.replace(/\\/g, '/')] = content;
         }
       } catch (e) { /* ignorieren */ }
     };
@@ -150,11 +182,13 @@ class StateSync {
       for (const [rel, content] of Object.entries(payload.files)) {
         // Strikte Pfad-Validierung (kein Path-Traversing aus dem Paket)
         if (!RESTORE_ALLOWED.test(rel)) continue;
-        const norm = path.normalize(rel);
+        const text = typeof content === 'string' ? content : JSON.stringify(content);
+        const norm = path.normalize(rel.replace(/\\/g, '/'));
         if (norm.startsWith('..') || path.isAbsolute(norm)) continue;
         const abs = path.join(ROOT, norm);
+        if (!shouldRestore(text, abs)) continue;
         fs.mkdirSync(path.dirname(abs), { recursive: true });
-        fs.writeFileSync(abs, typeof content === 'string' ? content : JSON.stringify(content));
+        fs.writeFileSync(abs, text);
         n++;
       }
       return n;
@@ -256,4 +290,6 @@ class StateSync {
 }
 
 StateSync.RESTORE_ALLOWED = RESTORE_ALLOWED;
+StateSync.isEmptyJson = isEmptyJson;
+StateSync.shouldRestore = shouldRestore;
 module.exports = StateSync;
