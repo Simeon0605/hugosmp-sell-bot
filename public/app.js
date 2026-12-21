@@ -570,7 +570,7 @@ $("pr-run").addEventListener("click", async () => {
       showMsg($("pr-msg"), r.message);
     } else if (r.total != null) {
       const who = (r.results || [])
-        .map((x) => `${x.name}: ${fmtCoins(x.amount)}`)
+        .map((x) => `${x.name}: ${x.text || fmtCoins(x.amount)}`)
         .join(", ");
       showMsg($("pr-msg"), `Ausgezahlt + bestätigt: ${fmtCoins(r.total)} Coins (Gewinn ${fmtCoins(r.profit)})${who ? " – " + who : ""}`);
     } else {

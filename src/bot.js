@@ -256,11 +256,15 @@ class BotManager extends EventEmitter {
     logger.log(`Chat gesendet: ${msg}`);
   }
 
-  // Sidebar-Scoreboard "main" (HugoSMP zeigt dort den Kontostand)
+  // Sidebar-Scoreboard (HugoSMP zeigt dort den Kontostand). Bevorzugt "main",
+  // fällt aber auf ein beliebiges Scoreboard zurück, falls HugoSMP das Ziel
+  // anders nennt - sonst wäre der Kontostand für die Payroll immer leer.
   getSidebar() {
     try {
       const bot = this.bot;
-      const sb = this.connected && bot && bot.scoreboards ? bot.scoreboards.main : null;
+      if (!this.connected || !bot || !bot.scoreboards) return null;
+      const names = Object.keys(bot.scoreboards);
+      const sb = bot.scoreboards.main || (names.length ? bot.scoreboards[names[0]] : null);
       if (!sb) return null;
       return {
         title: sb.title ? String(sb.title.toString()) : null,
@@ -272,20 +276,32 @@ class BotManager extends EventEmitter {
     } catch (e) { return null; }
   }
 
-  // Kontostand aus der Sidebar lesen ("Geld 1,70M" / "Geld 250k")
+  // Kontostand aus der Sidebar lesen ("Geld 1,70M" / "Geld: 250k" / "Geld 1.700.000").
+  // Robust: SUCHT in ALLEN Scoreboards (nicht nur "main") und akzeptiert
+  // optionalen Doppelpunkt. HugoSMP nennt das Ziel ggf. anders -> sonst null.
   getBalance() {
     try {
-      const sb = this.getSidebar();
-      if (!sb || !sb.items) return null;
-      for (const item of sb.items) {
-        const m = /Geld\s+([\d.,]+)\s*([KMkm]?)/.exec(item.text);
-        if (m) {
-          const num = parseFloat(m[1].replace(/\./g, '').replace(',', '.'));
-          if (isNaN(num)) return null;
+      const bot = this.bot;
+      if (!this.connected || !bot || !bot.scoreboards) return null;
+      for (const name of Object.keys(bot.scoreboards)) {
+        const sb = bot.scoreboards[name];
+        if (!sb || !sb.items) continue;
+        for (const s of sb.items) {
+          let text;
+          try {
+            text = s.displayName ? String(s.displayName.toString()) : String(s.name || '');
+          } catch (e) { continue; }
+          const m = /Geld\s*:?\s*([\d.,]+)\s*([KMkmTB]?)/.exec(text);
+          if (!m) continue;
           const suffix = (m[2] || '').toUpperCase();
           let mult = 1;
-          if (suffix === 'M') mult = 1000000;
-          else if (suffix === 'K') mult = 1000;
+          if (suffix === 'T') mult = 1e12;
+          else if (suffix === 'B') mult = 1e9;
+          else if (suffix === 'M') mult = 1e6;
+          else if (suffix === 'K') mult = 1e3;
+          // Deutsches Zahlenformat: Komma = Dezimal, Punkt = Tausender.
+          const num = parseFloat(m[1].replace(/\./g, '').replace(',', '.'));
+          if (isNaN(num)) return null;
           return Math.round(num * mult);
         }
       }

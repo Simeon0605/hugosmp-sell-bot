@@ -8,7 +8,7 @@ const DEFAULTS = {
   sell: {
     enabled: true,
     command: '/sell',
-    intervalSeconds: 10,
+    intervalSeconds: 2,
     sellWhenFull: false,
     fullThreshold: 30
   },

@@ -16,7 +16,7 @@ const logger = require('./logger');
 
 const TICK_MS = 30000;          // prüft alle 30 Sekunden, ob die Uhrzeit erreicht ist
 const MAX_TX = 50;              // Ledger-Größe (älteste Einträge werden verworfen)
-const CONFIRM_WAIT_MS = 4000;   // Wartezeit, bis der Server den Delta zeigt
+const CONFIRM_WAIT_MS = 8000;   // Wartezeit, bis der Server den Delta zeigt (Sidebar-Ticks abwarten)
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 function todayStr() {
@@ -144,7 +144,10 @@ class Payroll {
       if (p.balanceAtLastPay === null || p.balanceAtLastPay === undefined) {
         this.setPayroll({ balanceAtLastPay: balance });
         logger.log(`[Payroll] Startpunkt gemerkt: ${fmt(balance)} Coins (ab jetzt wird der Gewinn gerechnet).`);
-        return { ok: true, message: `Startpunkt gemerkt: ${fmt(balance)} Coins.` };
+        return {
+          ok: true,
+          message: `Startpunkt gemerkt: ${fmt(balance)} Coins. Das war der erste Klick - ab der NÄCHSTEN Auszahlung wird der Gewinn seitdem geteilt und wirklich ausgezahlt.`
+        };
       }
 
       const profit = balance - p.balanceAtLastPay;

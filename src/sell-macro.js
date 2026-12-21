@@ -16,10 +16,11 @@
 const store = require('./store');
 const logger = require('./logger');
 
-const TICK_MS = 5000;          // prüft alle 5 Sekunden
-const CLICK_DELAY_MS = 150;    // Pause zwischen Klicks
-const SELL_WAIT_MS = 1000;     // Pause nach dem Sell-Button-Klick
+const TICK_MS = 1000;          // prüft jede Sekunde (ermöglicht kurze Intervalle wie 2s)
+const CLICK_DELAY_MS = 100;    // Pause zwischen Shift-Klicks (100ms = 10/s, noch sicher)
+const SELL_WAIT_MS = 700;      // Pause nach dem Sell-Button-Klick
 const MAX_CYCLES = 20;         // max. Füllen+Verkaufen pro GUI-Session
+const MIN_INTERVAL_SECONDS = 2; // untere Grenze für das Sell-Intervall
 
 // Muster für den Sell-Button
 const SELL_ID_PATTERNS = [/lime/i, /green/i, /emerald/i, /check/i];
@@ -66,7 +67,7 @@ class SellMacro {
     const s = this.sell;
     if (!s.enabled || !this.manager.connected) return false;
 
-    const intervalMs = Math.max(5, Number(s.intervalSeconds) || 10) * 1000;
+    const intervalMs = Math.max(MIN_INTERVAL_SECONDS, Number(s.intervalSeconds) || 10) * 1000;
     const since = this.manager.lastSellAt ? Date.now() - this.manager.lastSellAt : Infinity;
     if (since >= intervalMs) return true;
 

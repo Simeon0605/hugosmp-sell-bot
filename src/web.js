@@ -173,7 +173,7 @@ function createWeb(manager, sellMacro, config, payroll, statsTracker, monitor) {
     const b = req.body || {};
     const patch = {};
     if (typeof b.command === 'string' && b.command.trim()) patch.command = b.command.trim();
-    if (Number.isFinite(+b.intervalSeconds) && +b.intervalSeconds >= 5) {
+    if (Number.isFinite(+b.intervalSeconds) && +b.intervalSeconds >= 2) {
       patch.intervalSeconds = Math.floor(+b.intervalSeconds);
     }
     if (typeof b.sellWhenFull === 'boolean') patch.sellWhenFull = b.sellWhenFull;
