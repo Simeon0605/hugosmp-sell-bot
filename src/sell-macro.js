@@ -16,10 +16,11 @@
 const store = require('./store');
 const logger = require('./logger');
 
-const TICK_MS = 1000;          // prüft jede Sekunde (ermöglicht kurze Intervalle wie 2s)
-const CLICK_DELAY_MS = 100;    // Pause zwischen Shift-Klicks (100ms = 10/s, noch sicher)
-const SELL_WAIT_MS = 700;      // Pause nach dem Sell-Button-Klick
-const MAX_CYCLES = 20;         // max. Füllen+Verkaufen pro GUI-Session
+const TICK_MS = 500;           // prüft alle 0,5s (schnellere Reaktion)
+const CLICK_DELAY_MS = 50;     // Pause zwischen Shift-Klicks (50ms = 20/s, Vanilla-Maximum)
+const SELL_WAIT_MS = 400;      // Pause nach dem Sell-Button-Klick
+const REFILL_WAIT_MS = 3000;   // GUI bleibt bis zu 3s offen, falls die Farm neue Items liefert
+const MAX_CYCLES = 20;         // max. Sell-Button-Klicks pro GUI-Session
 const MIN_INTERVAL_SECONDS = 2; // untere Grenze für das Sell-Intervall
 
 // Muster für den Sell-Button
@@ -51,6 +52,8 @@ class SellMacro {
   start() {
     if (this.timer) return;
     this.timer = setInterval(() => this.tick(), TICK_MS);
+    const iv = Math.max(MIN_INTERVAL_SECONDS, Number(this.sell.intervalSeconds) || 10);
+    logger.log(`[Sell-Macro] Automatik aktiv - Intervall: ${iv}s, Klick-Tempo: ${CLICK_DELAY_MS}ms/Klick, GUI bleibt bei Nachschub offen.`);
   }
 
   usedSlots() {
@@ -185,7 +188,8 @@ class SellMacro {
       let clicks = 0;    // Shift-Klicks insgesamt
       let disconnected = false;
 
-      for (let cycle = 0; cycle < MAX_CYCLES; cycle++) {
+      let cycles = 0; // zählt nur echte Sell-Button-Klicks
+      while (cycles < MAX_CYCLES) {
         if (!this.manager.connected || !this.manager.bot) {
           disconnected = true;
           logger.log('[Sell-Macro] Verbindung verloren - Verkauf abgebrochen (zählt NICHT als Verkauf).');
@@ -196,11 +200,20 @@ class SellMacro {
           break;
         }
 
-        const before = this.countPlayerItems(window, playerStart);
-        if (before === 0) break; // Inventar (im Fenster sichtbar) ist leer -> fertig
+        if (this.countPlayerItems(window, playerStart) === 0) {
+          // FWM-Stil: GUI bleibt kurz offen, falls die Farm neue Items nachliefert.
+          // Spart das teure Neu-Oeffnen (/sell + Wartezeit + Intervall-Pause).
+          let got = false;
+          for (let waited = 0; waited < REFILL_WAIT_MS; waited += 250) {
+            if (!this.manager.connected || bot.currentWindow !== window) break;
+            await sleep(250);
+            if (this.countPlayerItems(window, playerStart) > 0) { got = true; break; }
+          }
+          if (!got) break; // wirklich leer -> Session fertig
+        }
 
         // Top-Bereich einmalig loggen (hilft beim Debuggen des Buttons)
-        if (cycle === 0) {
+        if (cycles === 0) {
           const top = [];
           for (let i = 0; i < playerStart; i++) {
             const it = window.slots[i];
@@ -219,7 +232,7 @@ class SellMacro {
           break;
         }
         const btn = window.slots[sellSlot];
-        if (cycle === 0 && btn) {
+        if (cycles === 0 && btn) {
           logger.log(`[Sell-Macro] Sell-Button erkannt: Slot ${sellSlot} (${btn.name})`);
         }
 
@@ -227,6 +240,7 @@ class SellMacro {
         try {
           await bot.clickWindow(sellSlot, 0, 0);
           rounds++;
+          cycles++;
         } catch (e) {
           logger.log(`[Sell-Macro] Sell-Button-Klick fehlgeschlagen: ${e.message}`);
           break;
@@ -238,7 +252,7 @@ class SellMacro {
 
       logger.log(`[Sell-Macro] Fertig: ${rounds}x Sell-Button geklickt, ${clicks} Shift-Klicks, Rest im Spielerbereich: ${this.countPlayerItems(window, playerStart)}.`);
 
-      await sleep(300);
+      await sleep(100);
       try { bot.closeWindow(window); } catch (e) { /* ignorieren */ }
       logger.log('[Sell-Macro] Fenster geschlossen - Verkaufsrunde fertig.');
 
