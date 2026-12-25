@@ -93,3 +93,13 @@ test('shouldRestore: leeres Backup nie, echte lokale Datei gewinnt', () => {
   // Echtes Backup auf ECHTE lokale Datei -> lokal gewinnt (Ledger-Schutz)
   assert.strictEqual(StateSync.shouldRestore('{"token":"alt"}', realLocal), false);
 });
+test('restore liest die Rohbytes, so wie GitHub sie nach dem PUT ausliefert', async (t) => {
+  const s = makeSync();
+  const stored = Buffer.from(s.encrypt({ v: 1, files: { 'state.json': '{}' } }), 'base64');
+  t.mock.method(global, 'fetch', async () => new Response(stored));
+  let decrypted;
+  const decrypt = s.decrypt.bind(s);
+  s.decrypt = (b64) => (decrypted = decrypt(b64));
+  await s.restoreFrom('bot-sync.enc');
+  assert.deepStrictEqual(decrypted.files, { 'state.json': '{}' });
+});

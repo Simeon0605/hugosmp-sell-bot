@@ -173,7 +173,8 @@ class StateSync {
         logger.log(`[Sync] Restore ${remoteName} fehlgeschlagen (HTTP ${res.status}).`);
         return 0;
       }
-      const payload = this.decrypt(await res.text());
+      // Im Repo liegen die Rohbytes (GitHub dekodiert das Base64 beim PUT).
+      const payload = this.decrypt(Buffer.from(await res.arrayBuffer()).toString('base64'));
       if (!payload || !payload.files || typeof payload.files !== 'object') {
         logger.log(`[Sync] Restore ${remoteName}: ungültiges Paket (entschlüsselt, aber leer).`);
         return 0;
