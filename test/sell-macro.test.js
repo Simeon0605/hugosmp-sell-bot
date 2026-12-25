@@ -152,3 +152,10 @@ test('selling-Guard: parallele Durchläufe werden verhindert', async () => {
   assert.equal(ok, false);
   assert.equal(manager.bot.chatCalls.length, 0, 'es darf kein zweiter Befehl gesendet werden');
 });
+
+test('findSellButton: Papier unten rechts ist der HugoSMP-Sell-Button', () => {
+  resetState();
+  const sm = new SellMacro(makeManager());
+  assert.equal(sm.findSellButton(makeWindow({ 9: { name: 'paper' } }), 10), 9);
+  assert.equal(sm.findSellButton(makeWindow({ 4: { name: 'paper' } }), 10), null);
+});
