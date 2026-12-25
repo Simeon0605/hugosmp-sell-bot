@@ -126,6 +126,10 @@ class SellMacro {
       if (!item) continue;
       if (this.isSellButton(item)) return i;
     }
+    // HugoSMP: der Sell-Button ist Papier unten rechts im Verkaufsfenster.
+    // Nur genau dieser Fall - sonst wird weiterhin nicht blind geklickt.
+    const corner = window.slots[playerStart - 1];
+    if (corner && corner.name === 'paper') return playerStart - 1;
     return null;
   }
 
